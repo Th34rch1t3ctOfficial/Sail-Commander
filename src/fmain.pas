@@ -2451,7 +2451,7 @@ end;
 
 function MobileViewGlyph(iIconSize: Integer; clBackColor: TColor): TBitmap;
 const
-  VIEW_ICONS: array[0..2] of String = ('cm_briefview', 'cm_columnsview', 'cm_thumbnailsview');
+  VIEW_ICONS: array[0..2] of String = ('cm_columnsview', 'cm_briefview', 'cm_thumbnailsview');
 var
   I: Integer;
   AIcons: array[0..2] of TBitmap;
