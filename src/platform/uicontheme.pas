@@ -331,7 +331,13 @@ begin
 
   if (CacheTime <> DCBasicTypes.TFileTime(-1)) then
   begin
+{$IFDEF SAILFISH}
+     // The package manager sets the time of the files from the package,
+     // so the directory is always newer, the cache is shipped with the theme
+     if False then
+{$ELSE}
      if (CacheTime < mbFileAge(Directory)) then
+{$ENDIF}
      begin
        DCDebug('Icon cache outdated');
      end

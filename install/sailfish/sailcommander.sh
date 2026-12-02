@@ -12,4 +12,13 @@ export LD_LIBRARY_PATH=$APPDIR${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}
 export QT_QPA_PLATFORM=${QT_QPA_PLATFORM:-wayland}
 export QT_WAYLAND_DISABLE_WINDOWDECORATION=${QT_WAYLAND_DISABLE_WINDOWDECORATION:-1}
 
+# Without a terminal the output has nowhere to go, it is written to a log
+# file which is useful when something goes wrong (the previous one is kept)
+if [ ! -t 1 ]; then
+  LOGDIR="${XDG_CACHE_HOME:-$HOME/.cache}/sailcommander"
+  mkdir -p "$LOGDIR"
+  [ -f "$LOGDIR/sailcommander.log" ] && mv -f "$LOGDIR/sailcommander.log" "$LOGDIR/sailcommander.old.log"
+  exec "$APPDIR/doublecmd" "$@" > "$LOGDIR/sailcommander.log" 2>&1
+fi
+
 exec "$APPDIR/doublecmd" "$@"

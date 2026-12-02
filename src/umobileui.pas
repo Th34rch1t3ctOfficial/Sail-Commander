@@ -37,6 +37,10 @@ procedure MobileShowPopupMenu(APopupMenu: TPopupMenu; X, Y: Integer);
 }
 procedure MobileShowMainMenu(const APoint: TPoint);
 {en
+   Shows menu items inside the window and runs the chosen one.
+}
+procedure MobileShowMenuItems(ARoot: TMenuItem; X, Y: Integer);
+{en
    Shows the settings page.
 }
 procedure MobileShowSettings;
@@ -780,6 +784,14 @@ begin
   finally
     AMenu.Free;
   end;
+end;
+
+procedure MobileShowMenuItems(ARoot: TMenuItem; X, Y: Integer);
+var
+  AItem: TMenuItem;
+begin
+  AItem:= ShowMenuItems(ARoot, X, Y);
+  if Assigned(AItem) then AItem.Click;
 end;
 
 procedure MobileShowPopupMenu(APopupMenu: TPopupMenu; X, Y: Integer);

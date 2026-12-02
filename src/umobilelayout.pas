@@ -43,7 +43,7 @@ uses
   Controls, Graphics, Buttons, Forms, Menus, ExtCtrls, Math, LCLType, LMessages, uGlobs, uMobile, uFilePanelSelect,
   uPixMapManager, KASToolBar, KASToolItems, uKASToolItemsExtended, uMobileUI, fMain
 {$IF DEFINED(LCLQT5)}
-  , qtwidgets
+  , qtwidgets, qt5
 {$ENDIF}
   ;
 
@@ -101,6 +101,10 @@ type
     procedure UpdateTopPanel;
     procedure UpdateSideBar;
     procedure FormVisibleChanged(Sender: TObject; Form: TCustomForm);
+    procedure FormAdded(Sender: TObject; Form: TCustomForm);
+    procedure FormVisibleChanging(Sender: TObject);
+    procedure BackButtonClick(Sender: TObject);
+    procedure FormMenuClick(Sender: TObject);
   end;
 
 var
@@ -249,8 +253,144 @@ begin
   FSideBar.Invalidate;
 end;
 
+{en
+   Windows which are shown inside the main window
+}
+function IsEmbeddable(Form: TCustomForm): Boolean;
+begin
+  Result:= gMobileMode and Assigned(frmMain) and (Form <> frmMain) and
+           (Form.Parent = nil) and not (Form is THintWindow) and
+           (Form.BorderStyle <> bsNone) and
+           not (Form.FormStyle in [fsSplash, fsStayOnTop, fsSystemStayOnTop, fsMDIChild]);
+end;
+
+procedure InvalidateAll(AControl: TWinControl);
+var
+  I: Integer;
+begin
+  AControl.Invalidate;
+  for I:= 0 to AControl.ControlCount - 1 do
+  begin
+    if AControl.Controls[I] is TWinControl then
+      InvalidateAll(TWinControl(AControl.Controls[I]))
+    else
+      AControl.Controls[I].Invalidate;
+  end;
+end;
+
+procedure TLayoutHelper.FormAdded(Sender: TObject; Form: TCustomForm);
+begin
+  if gMobileMode and Assigned(Form) and (Form <> frmMain) then
+    Form.AddHandlerOnVisibleChanging(@FormVisibleChanging);
+end;
+
+procedure TLayoutHelper.BackButtonClick(Sender: TObject);
+var
+  AForm: TCustomForm;
+begin
+  AForm:= GetParentForm(TControl(Sender), False);
+  if Assigned(AForm) then AForm.Close;
+end;
+
+procedure TLayoutHelper.FormMenuClick(Sender: TObject);
+var
+  APoint: TPoint;
+  AButton: TSpeedButton absolute Sender;
+begin
+  APoint:= AButton.ClientToScreen(Classes.Point(AButton.Width, AButton.Height));
+  MobileShowMenuItems(TMainMenu(AButton.Tag).Items, APoint.X, APoint.Y);
+end;
+
+procedure TLayoutHelper.FormVisibleChanging(Sender: TObject);
+var
+  AForm: TCustomForm;
+  ABar: TPanel;
+  AButton: TSpeedButton;
+begin
+  AForm:= TCustomForm(Sender);
+  // Only when the window is going to be shown
+  if AForm.Visible or not IsEmbeddable(AForm) then Exit;
+
+  // A phone shows one window: every other window is shown inside the main
+  // window instead of being a new application page
+  AForm.AutoSize:= False;
+  AForm.Constraints.MinWidth:= 0;
+  AForm.Constraints.MinHeight:= 0;
+  AForm.Constraints.MaxWidth:= 0;
+  AForm.Constraints.MaxHeight:= 0;
+  AForm.BorderStyle:= bsNone;
+  if AForm.Color = clDefault then AForm.Color:= clForm;
+  AForm.Parent:= frmMain;
+  AForm.Align:= alNone;
+
+  AForm.SetBounds(0, 0, frmMain.ClientWidth, frmMain.ClientHeight);
+
+  // Space for the display cutout, the editor has its own
+  if (MobileTopMargin > 0) and not AForm.ClassNameIs('TfrmEditor') then
+  begin
+    ABar:= TPanel.Create(AForm);
+    ABar.BevelOuter:= bvNone;
+    ABar.Caption:= EmptyStr;
+    ABar.Height:= MobileTopMargin;
+    ABar.Top:= -2000;
+    ABar.Align:= alTop;
+    ABar.Parent:= AForm;
+  end;
+  AForm.Anchors:= [akLeft, akTop, akRight, akBottom];
+
+  // Dialogs have their buttons, other windows get a back button
+  if not (fsModal in AForm.FormState) and not AForm.ClassNameIs('TfrmEditor') then
+  begin
+    ABar:= TPanel.Create(AForm);
+    ABar.BevelOuter:= bvNone;
+    ABar.Caption:= EmptyStr;
+    ABar.Height:= MobilePx(48);
+    ABar.Top:= -1000;
+    ABar.Align:= alTop;
+    ABar.Parent:= AForm;
+    AButton:= TSpeedButton.Create(ABar);
+    AButton.Flat:= True;
+    // The viewer shows the whole file name in the caption
+    AButton.Caption:= '‹  ' + ExtractFileName(AForm.Caption);
+    AButton.Layout:= blGlyphLeft;
+    AButton.Margin:= MobilePx(12);
+    AButton.Align:= alClient;
+    AButton.Font.Style:= [fsBold];
+    AButton.OnClick:= @BackButtonClick;
+    AButton.Parent:= ABar;
+    // The menu bar of the window is shown as a menu behind three dots
+    if Assigned(AForm.Menu) then
+    begin
+      AButton:= TSpeedButton.Create(ABar);
+      AButton.Flat:= True;
+      AButton.Caption:= '⋮';
+      AButton.Font.Style:= [fsBold];
+      AButton.Width:= MobilePx(48);
+      AButton.Left:= 10000;
+      AButton.Align:= alRight;
+      AButton.Tag:= PtrInt(AForm.Menu);
+      AButton.OnClick:= @FormMenuClick;
+      AButton.Parent:= ABar;
+      AForm.Menu:= nil;
+    end;
+  end;
+  AForm.BringToFront;
+end;
+
 procedure TLayoutHelper.FormVisibleChanged(Sender: TObject; Form: TCustomForm);
 begin
+  if gMobileMode and Assigned(Form) and Form.Visible and (Form.Parent = frmMain) then
+  begin
+    Form.BringToFront;
+{$IF DEFINED(LCLQT5)}
+    // A window inside another one does not paint its background by itself,
+    // the main window would be seen through it
+    if Form.HandleAllocated then
+      QWidget_setAutoFillBackground(TQtWidget(Form.Handle).Widget, True);
+{$ENDIF}
+    InvalidateAll(Form);
+    Exit;
+  end;
   // Every window is a separate application page on a phone,
   // so dialogs and tool windows occupy the whole screen too
   if not (gMobileMode and Assigned(Form) and Form.Visible) then Exit;
@@ -643,10 +783,14 @@ end;
 initialization
   LayoutHelper:= TLayoutHelper.Create;
   Screen.AddHandlerFormVisibleChanged(@LayoutHelper.FormVisibleChanged);
+  Screen.AddHandlerFormAdded(@LayoutHelper.FormAdded);
 
 finalization
   if Assigned(Screen) then
+  begin
     Screen.RemoveHandlerFormVisibleChanged(@LayoutHelper.FormVisibleChanged);
+    Screen.RemoveHandlerFormAdded(@LayoutHelper.FormAdded);
+  end;
   FreeAndNil(LayoutHelper);
 
 end.
