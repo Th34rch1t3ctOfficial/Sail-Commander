@@ -11715,6 +11715,41 @@ msgstr "Upravit"
 msgid "Invert selection"
 msgstr "Invertovat výběr"
 
+#: ulng.rsmobileoperationstitle
+msgctxt "ulng.rsmobileoperationstitle"
+msgid "File operations"
+msgstr "Operace se soubory"
+
+#: ulng.rsmobileoperationsnone
+msgctxt "ulng.rsmobileoperationsnone"
+msgid "No operation is running."
+msgstr "Neprobíhá žádná operace."
+
+#: ulng.rsmobileoperationspause
+msgctxt "ulng.rsmobileoperationspause"
+msgid "Pause"
+msgstr "Pozastavit"
+
+#: ulng.rsmobileoperationsresume
+msgctxt "ulng.rsmobileoperationsresume"
+msgid "Resume"
+msgstr "Pokračovat"
+
+#: ulng.rsmobileoperationscancel
+msgctxt "ulng.rsmobileoperationscancel"
+msgid "Cancel"
+msgstr "Zrušit"
+
+#: ulng.rsmobileoperationspaused
+msgctxt "ulng.rsmobileoperationspaused"
+msgid "paused"
+msgstr "pozastaveno"
+
+#: ulng.rsmobileoperationsclose
+msgctxt "ulng.rsmobileoperationsclose"
+msgid "Close"
+msgstr "Zavřít"
+
 #: ulng.rsmobilefindtitle
 msgctxt "ulng.rsmobilefindtitle"
 msgid "Find files"

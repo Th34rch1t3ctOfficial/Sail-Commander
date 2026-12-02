@@ -11635,6 +11635,41 @@ msgstr ""
 msgid "Invert selection"
 msgstr ""
 
+#: ulng.rsmobileoperationstitle
+msgctxt "ulng.rsmobileoperationstitle"
+msgid "File operations"
+msgstr ""
+
+#: ulng.rsmobileoperationsnone
+msgctxt "ulng.rsmobileoperationsnone"
+msgid "No operation is running."
+msgstr ""
+
+#: ulng.rsmobileoperationspause
+msgctxt "ulng.rsmobileoperationspause"
+msgid "Pause"
+msgstr ""
+
+#: ulng.rsmobileoperationsresume
+msgctxt "ulng.rsmobileoperationsresume"
+msgid "Resume"
+msgstr ""
+
+#: ulng.rsmobileoperationscancel
+msgctxt "ulng.rsmobileoperationscancel"
+msgid "Cancel"
+msgstr ""
+
+#: ulng.rsmobileoperationspaused
+msgctxt "ulng.rsmobileoperationspaused"
+msgid "paused"
+msgstr ""
+
+#: ulng.rsmobileoperationsclose
+msgctxt "ulng.rsmobileoperationsclose"
+msgid "Close"
+msgstr ""
+
 #: ulng.rsmobilefindtitle
 msgctxt "ulng.rsmobilefindtitle"
 msgid "Find files"

@@ -48,7 +48,8 @@ implementation
 
 uses
   Controls, StdCtrls, Buttons, Forms, Menus, ExtCtrls, Math, LCLType, LMessages, uGlobs, uMobile, uFilePanelSelect,
-  uPixMapManager, IntfGraphics, GraphType, FPImage, uTouchFileView, KASToolBar, KASToolItems, uKASToolItemsExtended, uMobileUI, fMain
+  uPixMapManager, IntfGraphics, GraphType, FPImage, uTouchFileView,
+  uOperationsManager, uFileSourceOperation, uLng, KASToolBar, KASToolItems, uKASToolItemsExtended, uMobileUI, fMain
 {$IF DEFINED(LCLQT5)}
   , qtwidgets, qt5
 {$ENDIF}
@@ -84,6 +85,57 @@ type
     constructor Create(AOwner: TComponent); override;
   end;
 
+  { TMobileProgressStrip }
+
+  {en
+     Thin green line above the tool bar which shows the progress of the
+     file operations, a tap shows the operations
+  }
+  TMobileProgressStrip = class(TCustomControl)
+  private
+    FProgress: Double;
+  protected
+    procedure Paint; override;
+    procedure MouseUp(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
+  end;
+
+  TOperationButton = (obPause, obCancel);
+
+  { TMobileOperationsView }
+
+  {en
+     Operations with their progress and pause and cancel buttons
+  }
+  TMobileOperationsView = class(TCustomControl)
+  private
+    FItems: array of TOperationsManagerItem;
+    function GetRowHeight: Integer;
+    function GetButtonRect(ARow: Integer; AButton: TOperationButton): TRect;
+  protected
+    procedure Paint; override;
+    procedure MouseUp(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
+  public
+    procedure UpdateItems;
+    function NeededHeight: Integer;
+  end;
+
+  { TMobileOperationsDialog }
+
+  TMobileOperationsDialog = class
+  private
+    FShade: TCustomControl;
+    FPanel: TPanel;
+    FTitle: TLabel;
+    FView: TMobileOperationsView;
+    FClose: TButton;
+    procedure CloseClick(Sender: TObject);
+    procedure ShadeClick(Sender: TObject);
+  public
+    constructor Create;
+    destructor Destroy; override;
+    procedure Refresh;
+  end;
+
   { TLayoutHelper }
 
   TLayoutHelper = class
@@ -92,9 +144,14 @@ type
     FTopPanel: TPanel;
     FMenuButton: TSpeedButton;
     FToolClip: TPanel;
+    FProgress: TMobileProgressStrip;
+    FProgressTimer: TTimer;
+    FOperations: TMobileOperationsDialog;
     FToolOffset, FToolDownX, FToolStartOffset: Integer;
     FToolTracking, FToolDragged: Boolean;
     FSideBar: TMobileSideBar;
+    procedure ProgressTimer(Sender: TObject);
+    procedure KeyButtonClick(Sender: TObject);
     procedure MenuButtonClick(Sender: TObject);
     procedure ToolClipResize(Sender: TObject);
     procedure UpdateToolBarBounds;
@@ -106,6 +163,8 @@ type
     FMenuHidden: Boolean;
     procedure HideMainMenu(Data: PtrInt);
     procedure KeysResize(Sender: TObject);
+    procedure CloseOperations(Data: PtrInt);
+    procedure UpdateMainView(Data: PtrInt);
     procedure UpdateTopPanel;
     procedure UpdateSideBar;
     procedure FormVisibleChanged(Sender: TObject; Form: TCustomForm);
@@ -119,6 +178,331 @@ type
 
 var
   LayoutHelper: TLayoutHelper = nil;
+
+{ Operations }
+
+function GetOperations: TFPList;
+var
+  I, J: Integer;
+  AItem: TOperationsManagerItem;
+  AQueue: TOperationsManagerQueue;
+begin
+  Result:= TFPList.Create;
+  if not Assigned(OperationsManager) then Exit;
+  for I:= 0 to OperationsManager.QueuesCount - 1 do
+  begin
+    AQueue:= OperationsManager.QueueByIndex[I];
+    for J:= 0 to AQueue.Count - 1 do
+    begin
+      AItem:= AQueue.Items[J];
+      if Assigned(AItem) and Assigned(AItem.Operation) and
+         not (AItem.Operation.State in [fsosStopping, fsosStopped]) then
+        Result.Add(AItem);
+    end;
+  end;
+end;
+
+const
+  PROGRESS_COLOR: TColor = $50AF4C; // green, RGB(76, 175, 80)
+
+procedure DrawProgress(ACanvas: TCanvas; const ARect: TRect; AProgress: Double; ABackColor, ATextColor: TColor);
+var
+  R: TRect;
+begin
+  ACanvas.Pen.Style:= psClear;
+  ACanvas.Brush.Style:= bsSolid;
+  ACanvas.Brush.Color:= BlendColor(ABackColor, ATextColor, 20);
+  ACanvas.FillRect(ARect);
+  R:= ARect;
+  R.Right:= R.Left + Round(EnsureRange(AProgress, 0, 1) * ARect.Width);
+  ACanvas.Brush.Color:= PROGRESS_COLOR;
+  ACanvas.FillRect(R);
+end;
+
+{ TMobileProgressStrip }
+
+procedure TMobileProgressStrip.Paint;
+var
+  R: TRect;
+  H: Integer;
+begin
+  Canvas.Brush.Style:= bsSolid;
+  Canvas.Brush.Color:= Color;
+  Canvas.FillRect(ClientRect);
+  H:= Max(2, MobilePx(4));
+  R:= Classes.Rect(0, (ClientHeight - H) div 2, ClientWidth, (ClientHeight - H) div 2 + H);
+  DrawProgress(Canvas, R, FProgress, ColorToRGB(Color), ColorToRGB(clBtnText));
+end;
+
+procedure TMobileProgressStrip.MouseUp(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+begin
+  inherited MouseUp(Button, Shift, X, Y);
+  if (Button = mbLeft) and not Assigned(LayoutHelper.FOperations) then
+    LayoutHelper.FOperations:= TMobileOperationsDialog.Create;
+end;
+
+{ TMobileOperationsView }
+
+function TMobileOperationsView.GetRowHeight: Integer;
+begin
+  Result:= MobilePx(104);
+end;
+
+function TMobileOperationsView.NeededHeight: Integer;
+begin
+  Result:= Max(1, Length(FItems)) * GetRowHeight;
+end;
+
+function TMobileOperationsView.GetButtonRect(ARow: Integer; AButton: TOperationButton): TRect;
+var
+  W, M: Integer;
+begin
+  M:= MobilePx(8);
+  W:= (ClientWidth - M * 3) div 2;
+  Result.Top:= ARow * GetRowHeight + MobilePx(56);
+  Result.Bottom:= Result.Top + MobilePx(40);
+  Result.Left:= M + Ord(AButton) * (W + M);
+  Result.Right:= Result.Left + W;
+end;
+
+procedure TMobileOperationsView.UpdateItems;
+var
+  I: Integer;
+  AList: TFPList;
+begin
+  AList:= GetOperations;
+  try
+    SetLength(FItems, AList.Count);
+    for I:= 0 to AList.Count - 1 do
+      FItems[I]:= TOperationsManagerItem(AList[I]);
+  finally
+    AList.Free;
+  end;
+  Invalidate;
+end;
+
+procedure TMobileOperationsView.Paint;
+var
+  S: String;
+  I, M, Y: Integer;
+  R: TRect;
+  AButton: TOperationButton;
+  AOperation: TFileSourceOperation;
+  ABackColor, ATextColor: TColor;
+begin
+  ABackColor:= ColorToRGB(Color);
+  ATextColor:= ColorToRGB(clBtnText);
+  Canvas.Brush.Style:= bsSolid;
+  Canvas.Brush.Color:= ABackColor;
+  Canvas.FillRect(ClientRect);
+  M:= MobilePx(8);
+
+  if Length(FItems) = 0 then
+  begin
+    Canvas.Font.Color:= ATextColor;
+    Canvas.TextOut(M, M, rsMobileOperationsNone);
+    Exit;
+  end;
+
+  for I:= 0 to High(FItems) do
+  begin
+    AOperation:= FItems[I].Operation;
+    Y:= I * GetRowHeight;
+    // What and how much
+    Canvas.Brush.Style:= bsClear;
+    Canvas.Font.Color:= ATextColor;
+    Canvas.Font.Style:= [fsBold];
+    S:= AOperation.GetDescription(fsoddJob);
+    if AOperation.State in [fsosPaused, fsosPausing] then
+      S:= S + ' (' + rsMobileOperationsPaused + ')';
+    Canvas.TextOut(M, Y + M div 2, S);
+    Canvas.Font.Style:= [];
+    S:= IntToStr(Round(AOperation.Progress * 100)) + ' %';
+    Canvas.TextOut(ClientWidth - M - Canvas.TextWidth(S), Y + M div 2, S);
+    R:= Classes.Rect(M, Y + MobilePx(38), ClientWidth - M, Y + MobilePx(38) + Max(2, MobilePx(4)));
+    DrawProgress(Canvas, R, AOperation.Progress, ABackColor, ATextColor);
+    // Buttons
+    for AButton:= Low(TOperationButton) to High(TOperationButton) do
+    begin
+      R:= GetButtonRect(I, AButton);
+      Canvas.Brush.Style:= bsSolid;
+      Canvas.Brush.Color:= BlendColor(ABackColor, ATextColor, 12);
+      Canvas.Pen.Style:= psClear;
+      Canvas.RoundRect(R, M, M);
+      Canvas.Brush.Style:= bsClear;
+      if AButton = obCancel then
+        S:= rsMobileOperationsCancel
+      else if AOperation.State in [fsosPaused, fsosPausing] then
+        S:= rsMobileOperationsResume
+      else
+        S:= rsMobileOperationsPause;
+      Canvas.TextOut(R.Left + (R.Width - Canvas.TextWidth(S)) div 2,
+                     R.Top + (R.Height - Canvas.TextHeight(S)) div 2, S);
+    end;
+  end;
+end;
+
+procedure TMobileOperationsView.MouseUp(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+var
+  I: Integer;
+  AButton: TOperationButton;
+begin
+  inherited MouseUp(Button, Shift, X, Y);
+  for I:= 0 to High(FItems) do
+    for AButton:= Low(TOperationButton) to High(TOperationButton) do
+      if PtInRect(GetButtonRect(I, AButton), Classes.Point(X, Y)) then
+      begin
+        // The operation could be finished meanwhile
+        if GetOperations.IndexOf(FItems[I]) < 0 then Exit;
+        case AButton of
+          obPause: FItems[I].Operation.TogglePause;
+          obCancel: FItems[I].Operation.Stop;
+        end;
+        UpdateItems;
+        Exit;
+      end;
+end;
+
+{ TMobileOperationsDialog }
+
+constructor TMobileOperationsDialog.Create;
+var
+  W, M: Integer;
+begin
+  FShade:= MobileCreateShade(frmMain, frmMain);
+  MobileSetShadeClick(FShade, @ShadeClick);
+  M:= MobilePx(16);
+  W:= frmMain.ClientWidth - MobilePx(24);
+
+  FPanel:= TPanel.Create(frmMain);
+  FPanel.BevelOuter:= bvNone;
+  FPanel.Caption:= EmptyStr;
+  FPanel.Color:= clForm;
+  FPanel.Parent:= frmMain;
+
+  FTitle:= TLabel.Create(FPanel);
+  FTitle.AutoSize:= False;
+  FTitle.SetBounds(M, M, W - M * 2, MobilePx(28));
+  FTitle.Caption:= rsMobileOperationsTitle;
+  FTitle.Font.Style:= [fsBold];
+  FTitle.Parent:= FPanel;
+
+  FView:= TMobileOperationsView.Create(FPanel);
+  FView.Color:= clForm;
+  FView.Parent:= FPanel;
+
+  FClose:= TButton.Create(FPanel);
+  FClose.Caption:= rsMobileOperationsClose;
+  FClose.OnClick:= @CloseClick;
+  FClose.Parent:= FPanel;
+
+  FPanel.Width:= W;
+  Refresh;
+  FPanel.BringToFront;
+end;
+
+destructor TMobileOperationsDialog.Destroy;
+begin
+  FPanel.Free;
+  FShade.Free;
+  inherited Destroy;
+end;
+
+procedure TMobileOperationsDialog.Refresh;
+var
+  M, Y, H: Integer;
+begin
+  M:= MobilePx(16);
+  FView.UpdateItems;
+  Y:= M + MobilePx(36);
+  H:= Min(FView.NeededHeight, frmMain.ClientHeight div 2);
+  FView.SetBounds(0, Y, FPanel.Width, H);
+  Inc(Y, H + M div 2);
+  FClose.SetBounds(FPanel.Width - M - MobilePx(120), Y, MobilePx(120), MobilePx(44));
+  Inc(Y, MobilePx(44) + M);
+  FPanel.SetBounds((frmMain.ClientWidth - FPanel.Width) div 2,
+                   Max(MobileTopMargin + MobilePx(8), (frmMain.ClientHeight - Y) div 4),
+                   FPanel.Width, Y);
+end;
+
+procedure TMobileOperationsDialog.CloseClick(Sender: TObject);
+begin
+  Application.QueueAsyncCall(@LayoutHelper.CloseOperations, 0);
+end;
+
+procedure TMobileOperationsDialog.ShadeClick(Sender: TObject);
+begin
+  Application.QueueAsyncCall(@LayoutHelper.CloseOperations, 0);
+end;
+
+{ TLayoutHelper }
+
+procedure TLayoutHelper.UpdateMainView(Data: PtrInt);
+begin
+  if Assigned(frmMain) then frmMain.UpdateWindowView;
+end;
+
+procedure TLayoutHelper.CloseOperations(Data: PtrInt);
+begin
+  FreeAndNil(FOperations);
+end;
+
+procedure TLayoutHelper.ProgressTimer(Sender: TObject);
+var
+  I: Integer;
+  AList: TFPList;
+  AProgress: Double;
+begin
+  if not Assigned(FProgress) then Exit;
+  AList:= GetOperations;
+  try
+    AProgress:= 0;
+    for I:= 0 to AList.Count - 1 do
+      AProgress:= AProgress + TOperationsManagerItem(AList[I]).Operation.Progress;
+    if AList.Count > 0 then AProgress:= AProgress / AList.Count;
+    if FProgress.Visible <> (AList.Count > 0) then
+    begin
+      // Above the tool bar, below the space for the display cutout
+      FProgress.Visible:= (AList.Count > 0);
+      FProgress.Top:= FTopPanel.Top - 1;
+    end;
+    if FProgress.FProgress <> AProgress then
+    begin
+      FProgress.FProgress:= AProgress;
+      FProgress.Invalidate;
+    end;
+    // Nothing more to show when all the operations are done
+    if Assigned(FOperations) and (AList.Count = 0) then
+    begin
+      FreeAndNil(FOperations);
+      Exit;
+    end;
+  finally
+    AList.Free;
+  end;
+  if Assigned(FOperations) then FOperations.Refresh;
+end;
+
+{en
+   The bottom buttons do their work at once, without asking first
+}
+procedure TLayoutHelper.KeyButtonClick(Sender: TObject);
+var
+  ACommand: String;
+begin
+  ACommand:= frmMain.GetFunctionButtonCommand(TControl(Sender).Tag);
+  with frmMain.Commands do
+  begin
+    if SameText(ACommand, 'cm_Copy') then
+      cm_Copy(['confirmation=0'])
+    else if SameText(ACommand, 'cm_Rename') then
+      cm_Rename(['confirmation=0'])
+    else if SameText(ACommand, 'cm_Delete') then
+      cm_Delete(['confirmation=0'])
+    else
+      Commands.ExecuteCommand(ACommand, []);
+  end;
+end;
 
 procedure TLayoutHelper.KeysResize(Sender: TObject);
 begin
@@ -872,8 +1256,21 @@ begin
     UpdateToolBarButtons;
     MainToolBar.Visible:= True;
     UpdateToolBarBounds;
+    if not Assigned(FProgress) then
+    begin
+      // Progress of the file operations between the cutout space and the tool bar
+      FProgress:= TMobileProgressStrip.Create(frmMain);
+      FProgress.Align:= alTop;
+      FProgress.Height:= MobilePx(12);
+      FProgress.Visible:= False;
+      FProgress.Parent:= frmMain;
+      FProgressTimer:= TTimer.Create(frmMain);
+      FProgressTimer.Interval:= 300;
+      FProgressTimer.OnTimer:= @ProgressTimer;
+    end;
     FTopPanel.Top:= -1;
-    FTopSpace.Top:= -2;
+    FProgress.Top:= -2;
+    FTopSpace.Top:= -3;
   end;
 end;
 
@@ -945,7 +1342,11 @@ begin
       if AButton.Visible then
       begin
         // There is no keyboard, so do not show a shortcut
+        // The commands are run by the button itself, without the questions
+        AButton.Action:= nil;
         AButton.Caption:= GetFunctionButtonCaption(I);
+        AButton.Tag:= I;
+        AButton.OnClick:= @LayoutHelper.KeyButtonClick;
         AButton.Flat:= True;
         AButton.Layout:= blGlyphTop;
         AButton.Spacing:= MobilePx(2);
@@ -994,6 +1395,16 @@ begin
     ConsoleSplitter.Visible:= False;
     seLogWindow.Visible:= False;
     LogSplitter.Visible:= False;
+
+    // File operations show their progress above the tool bar, the panel of
+    // the operations is kept hidden, it shows the questions of the operations
+    gFileOperationsProgressKind:= fopkOperationsPanel;
+    if not gPanelOfOp then
+    begin
+      gPanelOfOp:= True;
+      Application.QueueAsyncCall(@LayoutHelper.UpdateMainView, 0);
+    end;
+    PanelAllProgress.Visible:= False;
 
     // A single tab does not need a header
     LeftTabs.ShowTabs:= (LeftTabs.PageCount > 1);

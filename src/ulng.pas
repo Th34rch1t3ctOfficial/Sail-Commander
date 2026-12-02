@@ -247,6 +247,13 @@ resourcestring
   rsMobileMarkSelect = 'Select';
   rsMobileMarkUnselect = 'Unselect';
   rsMobileMarkInvert = 'Invert selection';
+  rsMobileOperationsTitle = 'File operations';
+  rsMobileOperationsNone = 'No operation is running.';
+  rsMobileOperationsPause = 'Pause';
+  rsMobileOperationsResume = 'Resume';
+  rsMobileOperationsCancel = 'Cancel';
+  rsMobileOperationsPaused = 'paused';
+  rsMobileOperationsClose = 'Close';
   rsMobileFindTitle = 'Find files';
   rsMobileFindMask = 'Search for:';
   rsMobileFindRegEx = 'RegEx';

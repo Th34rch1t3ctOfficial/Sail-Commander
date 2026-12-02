@@ -26,7 +26,7 @@ unit uMobileUI;
 interface
 
 uses
-  Classes, SysUtils, Types, Menus, Forms, ActnList, Controls, SynEdit;
+  Classes, SysUtils, Types, Menus, Forms, ActnList, Controls, Graphics, SynEdit;
 
 {en
    Shows a popup menu inside the window and waits until it is closed.
@@ -44,6 +44,14 @@ procedure MobileShowMenuItems(ARoot: TMenuItem; X, Y: Integer);
    Creates a shade over the window, it is freed with the owner.
 }
 function MobileCreateShade(AHost: TCustomForm; AOwner: TComponent): TCustomControl;
+{en
+   Sets what a tap on the shade does.
+}
+procedure MobileSetShadeClick(AShade: TCustomControl; AEvent: TNotifyEvent);
+{en
+   Mixes two colors, APercent of the second one.
+}
+function BlendColor(AColor, BColor: TColor; APercent: Integer): TColor;
 {en
    Shows the settings page.
 }
@@ -81,7 +89,7 @@ procedure MobileSetupEditor(AForm: TForm; AEditor: TSynEdit;
 implementation
 
 uses
-  Graphics, StdCtrls, ExtCtrls, Buttons, LCLType, LCLIntf, LCLProc,
+  StdCtrls, ExtCtrls, Buttons, LCLType, LCLIntf, LCLProc,
   SynEditWrappedView, uPixMapManager,
   Math, GraphType, IntfGraphics, FPImage, LazUTF8, Process, uGlobsPaths, uGlobs, uLng, uMobile, uEarlyConfig,
   uTouchFileView, fMain, fOptionsFrame, DateUtils, uFile, uFileView, uFileSource,
@@ -795,6 +803,11 @@ begin
   Result:= TMobileOverlay.CreateFor(AHost, True);
   AHost.RemoveComponent(Result);
   AOwner.InsertComponent(Result);
+end;
+
+procedure MobileSetShadeClick(AShade: TCustomControl; AEvent: TNotifyEvent);
+begin
+  if AShade is TMobileOverlay then TMobileOverlay(AShade).OnOutsideClick:= AEvent;
 end;
 
 procedure MobileShowMenuItems(ARoot: TMenuItem; X, Y: Integer);
