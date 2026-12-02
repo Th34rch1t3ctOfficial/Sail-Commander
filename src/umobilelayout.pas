@@ -47,7 +47,7 @@ procedure MobileUpdatePanels;
 implementation
 
 uses
-  Controls, Buttons, Forms, Menus, ExtCtrls, Math, LCLType, LMessages, uGlobs, uMobile, uFilePanelSelect,
+  Controls, StdCtrls, Buttons, Forms, Menus, ExtCtrls, Math, LCLType, LMessages, uGlobs, uMobile, uFilePanelSelect,
   uPixMapManager, IntfGraphics, GraphType, FPImage, uTouchFileView, KASToolBar, KASToolItems, uKASToolItemsExtended, uMobileUI, fMain
 {$IF DEFINED(LCLQT5)}
   , qtwidgets, qt5
@@ -113,6 +113,8 @@ type
     procedure FormVisibleChanging(Sender: TObject);
     procedure BackButtonClick(Sender: TObject);
     procedure FormMenuClick(Sender: TObject);
+    procedure CardResize(Sender: TObject);
+    procedure ShowAsCard(AForm: TCustomForm);
   end;
 
 var
@@ -309,15 +311,160 @@ begin
   MobileShowMenuItems(TMainMenu(AButton.Tag).Items, APoint.X, APoint.Y);
 end;
 
+type
+
+  {en
+     A button sets the result of the top form, which is the main window when
+     the dialog is inside it, so the button sets the result of its dialog
+  }
+  TButtonResultFix = class(TComponent)
+  private
+    FOnClick: TNotifyEvent;
+    procedure ButtonClick(Sender: TObject);
+  end;
+
+procedure TButtonResultFix.ButtonClick(Sender: TObject);
+var
+  AForm: TCustomForm;
+begin
+  // The button has set the result of the main window already
+  if Assigned(frmMain) and not (fsModal in frmMain.FormState) then
+    frmMain.ModalResult:= mrNone;
+  AForm:= GetParentForm(TControl(Sender), False);
+  if Assigned(AForm) then AForm.ModalResult:= TCustomButton(Sender).ModalResult;
+  if Assigned(FOnClick) then FOnClick(Sender);
+end;
+
+procedure FixButtonResults(AControl: TWinControl);
+var
+  I: Integer;
+  AFix: TButtonResultFix;
+  AButton: TCustomButton;
+begin
+  for I:= 0 to AControl.ControlCount - 1 do
+  begin
+    if AControl.Controls[I] is TCustomButton then
+    begin
+      AButton:= TCustomButton(AControl.Controls[I]);
+      if (AButton.ModalResult <> mrNone) and
+         not (TMethod(AButton.OnClick).Code = Pointer(@TButtonResultFix.ButtonClick)) then
+      begin
+        AFix:= TButtonResultFix.Create(AButton);
+        AFix.FOnClick:= AButton.OnClick;
+        AButton.OnClick:= @AFix.ButtonClick;
+      end;
+    end;
+    if AControl.Controls[I] is TWinControl then
+      FixButtonResults(TWinControl(AControl.Controls[I]));
+  end;
+end;
+
+{en
+   Operations queues are not useful on a phone and make the dialogs wider
+   than the screen
+}
+procedure HideQueueButtons(AForm: TCustomForm);
+var
+  AControl: TComponent;
+begin
+  AControl:= AForm.FindComponent('btnAddToQueue');
+  if AControl is TControl then TControl(AControl).Visible:= False;
+  AControl:= AForm.FindComponent('btnCreateSpecialQueue');
+  if AControl is TControl then TControl(AControl).Visible:= False;
+end;
+
+function FindOverlay(AForm: TCustomForm): TCustomControl;
+var
+  I: Integer;
+begin
+  for I:= 0 to AForm.ComponentCount - 1 do
+    if AForm.Components[I].ClassNameIs('TMobileOverlay') then
+      Exit(TCustomControl(AForm.Components[I]));
+  Result:= nil;
+end;
+
+procedure TLayoutHelper.CardResize(Sender: TObject);
+var
+  AForm: TCustomForm absolute Sender;
+  AHeight: Integer;
+begin
+  if AForm.Parent <> frmMain then Exit;
+  if AForm.Width > frmMain.ClientWidth - MobilePx(16) then
+  begin
+    AForm.AutoSize:= False;
+    AForm.Width:= frmMain.ClientWidth - MobilePx(24);
+  end;
+  // In the middle of the upper part, the keyboard is below
+  AHeight:= Min(AForm.Height, frmMain.ClientHeight - MobileTopMargin - MobilePx(16));
+  if AForm.Height <> AHeight then AForm.Height:= AHeight;
+  AForm.Left:= (frmMain.ClientWidth - AForm.Width) div 2;
+  AForm.Top:= Max(MobileTopMargin + MobilePx(8), (frmMain.ClientHeight - AForm.Height) div 4);
+end;
+
+{en
+   Small dialogs are shown in the middle of the window, the files stay seen
+   behind a shade
+}
+procedure TLayoutHelper.ShowAsCard(AForm: TCustomForm);
+var
+  AWidth: Integer;
+  AOverlay: TCustomControl;
+begin
+  AOverlay:= FindOverlay(AForm);
+  if AOverlay = nil then
+  begin
+    // Freed together with the dialog
+    AOverlay:= MobileCreateShade(frmMain, AForm);
+    AForm.AddHandlerOnResize(@CardResize);
+  end;
+  AOverlay.Visible:= True;
+  AOverlay.BringToFront;
+
+  AWidth:= frmMain.ClientWidth - MobilePx(24);
+  AForm.Constraints.MinWidth:= AWidth;
+  AForm.Constraints.MaxWidth:= AWidth;
+  AForm.Constraints.MinHeight:= 0;
+  AForm.Constraints.MaxHeight:= 0;
+  AForm.BorderStyle:= bsNone;
+  if AForm.Color = clDefault then AForm.Color:= clForm;
+  AForm.Parent:= frmMain;
+  AForm.Align:= alNone;
+  AForm.Anchors:= [akLeft, akTop];
+  AForm.Width:= AWidth;
+  // Moving the window into the main one closes its own window, which
+  // a dialog takes as the cancel button
+  AForm.ModalResult:= mrNone;
+  FixButtonResults(AForm);
+  HideQueueButtons(AForm);
+  CardResize(AForm);
+  AForm.BringToFront;
+end;
+
 procedure TLayoutHelper.FormVisibleChanging(Sender: TObject);
 var
   AForm: TCustomForm;
   ABar: TPanel;
   AButton: TSpeedButton;
+  AOverlay: TCustomControl;
 begin
   AForm:= TCustomForm(Sender);
+  if AForm.Visible then
+  begin
+    // The dialog is hidden, the shade too
+    AOverlay:= FindOverlay(AForm);
+    if Assigned(AOverlay) then AOverlay.Visible:= False;
+    Exit;
+  end;
   // Only when the window is going to be shown
-  if AForm.Visible or not IsEmbeddable(AForm) then Exit;
+  if not (IsEmbeddable(AForm) or ((AForm.Parent = frmMain) and Assigned(FindOverlay(AForm)))) then Exit;
+
+  // Dialogs are small windows in the middle
+  if (fsModal in AForm.FormState) and not AForm.ClassNameIs('TfrmAbout') then
+  begin
+    ShowAsCard(AForm);
+    Exit;
+  end;
+  if AForm.Parent <> nil then Exit;
 
   // A phone shows one window: every other window is shown inside the main
   // window instead of being a new application page
@@ -332,6 +479,11 @@ begin
   AForm.Align:= alNone;
 
   AForm.SetBounds(0, 0, frmMain.ClientWidth, frmMain.ClientHeight);
+  if fsModal in AForm.FormState then
+  begin
+    AForm.ModalResult:= mrNone;
+    FixButtonResults(AForm);
+  end;
 
   // Space for the display cutout, the editor has its own
   if (MobileTopMargin > 0) and not AForm.ClassNameIs('TfrmEditor') then
@@ -389,6 +541,11 @@ procedure TLayoutHelper.FormVisibleChanged(Sender: TObject; Form: TCustomForm);
 begin
   if gMobileMode and Assigned(Form) and Form.Visible and (Form.Parent = frmMain) then
   begin
+    if Assigned(FindOverlay(Form)) then
+    begin
+      FindOverlay(Form).BringToFront;
+      CardResize(Form);
+    end;
     Form.BringToFront;
 {$IF DEFINED(LCLQT5)}
     // A window inside another one does not paint its background by itself,
@@ -581,6 +738,7 @@ var
   AControl: TControl;
   APoint: TPoint;
 begin
+
   if not Assigned(FToolClip) then Exit;
   if not ((Sender = frmMain.MainToolBar) or
           ((Sender is TControl) and (TControl(Sender).Parent = frmMain.MainToolBar))) then

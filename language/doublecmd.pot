@@ -11710,6 +11710,11 @@ msgctxt "ulng.rsmobilefindnothing"
 msgid "No files found."
 msgstr ""
 
+#: ulng.rsmobileplacestitle
+msgctxt "ulng.rsmobileplacestitle"
+msgid "Places"
+msgstr ""
+
 #: ulng.rsmobileplacedevice
 msgid "Device memory"
 msgstr ""

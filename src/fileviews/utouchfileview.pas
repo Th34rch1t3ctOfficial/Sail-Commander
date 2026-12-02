@@ -183,6 +183,10 @@ type
     function GetDetails(AFile: TDisplayFile): String;
     function GetSeparatorColor: TColor;
     function IndexToRow(AIndex: PtrInt): Integer; inline;
+    {en
+       Height of a list row or a grid line, the places are always a list
+    }
+    function ItemHeight: Integer;
     function RowToIndex(ARow: Integer): PtrInt; inline;
     procedure SetFilesDisplayItems;
     procedure MoveActiveFile(ADelta: Integer);
@@ -474,12 +478,17 @@ begin
   Canvas.Font.Color:= ATextColor;
 
   // Selection counter
-  S:= IntToStr(V.FSelectedCount) + '/' + IntToStr(V.FTotalCount);
+  if V.FPlacesMode then
+    S:= EmptyStr
+  else
+    S:= IntToStr(V.FSelectedCount) + '/' + IntToStr(V.FTotalCount);
   AWidth:= Canvas.TextWidth(S);
   Canvas.TextOut(ClientWidth - V.FMargin - AWidth, V.FMargin div 2, S);
 
-  // Current path
-  if V.FileSourcesCount > 0 then
+  // Current path, the places list has a title
+  if V.FPlacesMode then
+    Canvas.TextOut(V.FMargin, V.FMargin div 2, rsMobilePlacesTitle)
+  else if V.FileSourcesCount > 0 then
   begin
     S:= MinimizeFilePath(V.CurrentPath, Canvas, ClientWidth - AWidth - V.FMargin * 4);
     Canvas.TextOut(V.FMargin, V.FMargin div 2, S);
@@ -493,7 +502,7 @@ begin
   Canvas.TextOut(V.FIconColumn, ARect.Top + V.FMargin div 4, '..');
 
   // Free space
-  if V.FFreeSpaceKnown then
+  if V.FFreeSpaceKnown and not V.FPlacesMode then
   begin
     V.SetDetailFont(Canvas.Font);
     Canvas.Font.Color:= ATextColor;
@@ -603,7 +612,7 @@ end;
 
 function TTouchList.GetMaxOffset: Integer;
 begin
-  Result:= Max(0, GetLineCount * FFileView.FRowHeight - ClientHeight);
+  Result:= Max(0, GetLineCount * FFileView.ItemHeight - ClientHeight);
 end;
 
 {en
@@ -623,16 +632,16 @@ begin
     Result.Left:= (ARow mod AColumns) * FFileView.FTileWidth;
     Result.Right:= Result.Left + FFileView.FTileWidth;
   end;
-  Result.Top:= (ARow div AColumns) * FFileView.FRowHeight - FOffset;
-  Result.Bottom:= Result.Top + FFileView.FRowHeight;
+  Result.Top:= (ARow div AColumns) * FFileView.ItemHeight - FOffset;
+  Result.Bottom:= Result.Top + FFileView.ItemHeight;
 end;
 
 function TTouchList.GetRowAt(X, Y: Integer): Integer;
 var
   AColumn: Integer;
 begin
-  if (Y < 0) or (FFileView.FRowHeight <= 0) then Exit(-1);
-  Result:= (Y + FOffset) div FFileView.FRowHeight;
+  if (Y < 0) or (FFileView.ItemHeight <= 0) then Exit(-1);
+  Result:= (Y + FOffset) div FFileView.ItemHeight;
   if GetColumns > 1 then
   begin
     AColumn:= X div Max(1, FFileView.FTileWidth);
@@ -653,7 +662,7 @@ begin
     FOffset:= AValue;
     Invalidate;
     if not V.FUpdatingActiveFile then
-      V.FLastTopRowIndex:= FOffset div Max(1, V.FRowHeight);
+      V.FLastTopRowIndex:= FOffset div Max(1, V.ItemHeight);
     if V.edtRename.Visible then
       V.UpdateRenameFileEditPosition(V.FRenFile.WithExt);
     V.Notify([fvnVisibleFilePropertiesChanged]);
@@ -855,7 +864,7 @@ end;
 function TTouchList.DoMouseWheel(Shift: TShiftState; WheelDelta: Integer; MousePos: TPoint): Boolean;
 begin
   StopKinetic;
-  SetOffset(FOffset - (WheelDelta * FFileView.FRowHeight) div 120);
+  SetOffset(FOffset - (WheelDelta * FFileView.ItemHeight) div 120);
   Result:= True;
 end;
 
@@ -1022,7 +1031,7 @@ begin
   if gShowIcons <> sim_none then
   begin
     X:= ARect.Left + (V.FIconColumn - gIconsSize) div 2;
-    Y:= ARect.Top + (V.FRowHeight - gIconsSize) div 2;
+    Y:= ARect.Top + (V.ItemHeight - gIconsSize) div 2;
     if gShowHiddenDimmed and V.FileSource.IsHiddenFile(AFile.FSFile) then
       PixMapManager.DrawBitmapAlpha(AFile, Canvas, X, Y)
     else begin
@@ -1134,7 +1143,7 @@ begin
   Canvas.Brush.Color:= ABackColor;
   Canvas.FillRect(ClientRect);
 
-  if (GetRowCount = 0) or (V.FRowHeight <= 0) then
+  if (GetRowCount = 0) or (V.ItemHeight <= 0) then
   begin
     // Explain why the list is empty
     if V.IsLoadingFileList then
@@ -1145,12 +1154,12 @@ begin
     V.SetDetailFont(Canvas.Font);
     Canvas.Font.Color:= BlendColor(ABackColor, ATextColor, 60);
     Canvas.Brush.Style:= bsClear;
-    Canvas.TextOut((ClientWidth - Canvas.TextWidth(S)) div 2, V.FRowHeight div 2, S);
+    Canvas.TextOut((ClientWidth - Canvas.TextWidth(S)) div 2, V.ItemHeight div 2, S);
     Exit;
   end;
 
-  AFirst:= (FOffset div V.FRowHeight) * GetColumns;
-  ALast:= Min(GetRowCount - 1, ((FOffset + ClientHeight - 1) div V.FRowHeight + 1) * GetColumns - 1);
+  AFirst:= (FOffset div V.ItemHeight) * GetColumns;
+  ALast:= Min(GetRowCount - 1, ((FOffset + ClientHeight - 1) div V.ItemHeight + 1) * GetColumns - 1);
 
   for ARow:= AFirst to ALast do
   begin
@@ -1163,7 +1172,7 @@ begin
   end;
 
   // Scroll position indicator
-  AContent:= GetLineCount * V.FRowHeight;
+  AContent:= GetLineCount * V.ItemHeight;
   if AContent > ClientHeight then
   begin
     AHeight:= Max(MobilePx(24), Int64(ClientHeight) * ClientHeight div AContent);
@@ -1393,7 +1402,8 @@ begin
 
   LoadPlaces;
   FPlacesMode:= True;
-  FHeader.Visible:= False;
+  // The header stays, its buttons lead back to the folder
+  FHeader.Invalidate;
 
   FUpdatingActiveFile:= True;
   FList.StopKinetic;
@@ -1407,7 +1417,7 @@ begin
   if not FPlacesMode then Exit;
 
   FPlacesMode:= False;
-  FHeader.Visible:= True;
+  FHeader.Invalidate;
   ClearPlaces;
 
   FUpdatingActiveFile:= True;
@@ -1502,6 +1512,14 @@ begin
   end;
 
   AFile.DisplayStrings.Add(Result);
+end;
+
+function TTouchFileView.ItemHeight: Integer;
+begin
+  if FPlacesMode then
+    Result:= FListRowHeight
+  else
+    Result:= FRowHeight;
 end;
 
 function TTouchFileView.IndexToRow(AIndex: PtrInt): Integer;
@@ -1838,6 +1856,21 @@ end;
 procedure TTouchFileView.HeaderClick(AZone: THeaderZone);
 begin
   if FList.CanSetFocus then FList.SetFocus;
+
+  if FPlacesMode then
+  begin
+    case AZone of
+      // Back to the folder
+      hzParent, hzHome:
+        HidePlaces;
+      hzRefresh:
+        begin
+          LoadPlaces;
+          FList.Invalidate;
+        end;
+    end;
+    Exit;
+  end;
 
   case AZone of
     hzPath:

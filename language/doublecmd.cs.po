@@ -11790,6 +11790,11 @@ msgctxt "ulng.rsmobilefindnothing"
 msgid "No files found."
 msgstr "Nebyly nalezeny žádné soubory."
 
+#: ulng.rsmobileplacestitle
+msgctxt "ulng.rsmobileplacestitle"
+msgid "Places"
+msgstr "Místa"
+
 #: ulng.rsmobileplacedevice
 msgid "Device memory"
 msgstr "Paměť zařízení"

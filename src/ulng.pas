@@ -203,6 +203,7 @@ resourcestring
   rsMsgURL = 'URL:';
   rsMsgLoadingFileList = 'Loading file list...';
   rsMsgNoFiles = 'No files';
+  rsMobilePlacesTitle = 'Places';
   rsMobilePlaceDevice = 'Device memory';
   rsMobilePlacePictures = 'Pictures';
   rsMobilePlaceDownloads = 'Downloads';

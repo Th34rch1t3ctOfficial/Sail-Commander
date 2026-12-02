@@ -41,6 +41,10 @@ procedure MobileShowMainMenu(const APoint: TPoint);
 }
 procedure MobileShowMenuItems(ARoot: TMenuItem; X, Y: Integer);
 {en
+   Creates a shade over the window, it is freed with the owner.
+}
+function MobileCreateShade(AHost: TCustomForm; AOwner: TComponent): TCustomControl;
+{en
    Shows the settings page.
 }
 procedure MobileShowSettings;
@@ -784,6 +788,13 @@ begin
   finally
     AMenu.Free;
   end;
+end;
+
+function MobileCreateShade(AHost: TCustomForm; AOwner: TComponent): TCustomControl;
+begin
+  Result:= TMobileOverlay.CreateFor(AHost, True);
+  AHost.RemoveComponent(Result);
+  AOwner.InsertComponent(Result);
 end;
 
 procedure MobileShowMenuItems(ARoot: TMenuItem; X, Y: Integer);
