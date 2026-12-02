@@ -94,6 +94,9 @@ configure_fpc()
     fi
     # Linked libraries depend on the libraries which are not listed explicitly
     echo "-k--allow-shlib-undefined"
+    # The Qt binding library is next to the program; the administrator worker
+    # is started by pkexec, which drops LD_LIBRARY_PATH, so it is found by rpath
+    echo "-k-rpath=/usr/lib64/sailcommander:/usr/lib/sailcommander"
     echo "-Fl$SRC_DIR"
   } >> "$PPC_CONFIG_PATH/fpc.cfg"
 }

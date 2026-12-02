@@ -584,6 +584,8 @@ var
   Data: TMemoryStream absolute SearchRec.FindHandle;
 begin
   Result:= -1;
+  // Nothing to free when the worker does not answer
+  Data:= nil;
   try
     Stream:= TMemoryStream.Create;
     try
@@ -624,6 +626,7 @@ var
   Data: TMemoryStream absolute SearchRec.FindHandle;
 begin
   Result:= -1;
+  if Data = nil then Exit;
   try
     if Data.Position < Data.Size then
     begin
@@ -664,6 +667,7 @@ var
   Stream: TMemoryStream;
   Data: TMemoryStream absolute SearchRec.FindHandle;
 begin
+  if Data = nil then Exit;
   try
     Stream:= TMemoryStream.Create;
     try
