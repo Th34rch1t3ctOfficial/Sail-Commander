@@ -48,12 +48,6 @@ begin
   if LastError = 0 then LastError:= GetLastError;
   Result:= (LastError = ERROR_ACCESS_DENIED) or (LastError = ERROR_PRIVILEGE_NOT_HELD) or (LastError = ERROR_INVALID_OWNER) or (LastError = ERROR_NOT_ALL_ASSIGNED);
 end;
-{$ELSEIF DEFINED(SAILFISH)}
-begin
-  // A phone has no administrator dialog, a folder without access
-  // (for example data of Android applications) is just not opened
-  Result:= False;
-end;
 {$ELSE}
 begin
   if FAdministratorPrivileges then Exit(False);
