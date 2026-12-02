@@ -2449,11 +2449,40 @@ begin
   end;
 end;
 
+function MobileViewGlyph(iIconSize: Integer; clBackColor: TColor): TBitmap;
+const
+  VIEW_ICONS: array[0..2] of String = ('cm_briefview', 'cm_columnsview', 'cm_thumbnailsview');
+var
+  I: Integer;
+  AIcons: array[0..2] of TBitmap;
+begin
+  Result := nil;
+  FillChar(AIcons, SizeOf(AIcons), 0);
+  try
+    for I := 0 to 2 do
+    begin
+      AIcons[I] := PixMapManager.LoadBitmapEnhanced(VIEW_ICONS[I], MOBILE_TOOLBAR_ICON, True, clBackColor, nil);
+      if not Assigned(AIcons[I]) then Exit;
+      if iIconSize <> MOBILE_TOOLBAR_ICON then
+        AIcons[I] := StretchBitmap(AIcons[I], iIconSize, clBackColor, True);
+    end;
+    Result := JoinThirds(AIcons);
+  finally
+    for I := 0 to 2 do AIcons[I].Free;
+  end;
+end;
+
 function TfrmMain.MainToolBarLoadButtonGlyph(ToolItem: TKASToolItem;
   iIconSize: Integer; clBackColor: TColor): TBitmap;
 begin
   if not (ToolItem is TKASNormalItem) then
     Result := nil
+  else if gMobileMode and (ToolItem is TKASCommandItem) and
+          SameText(TKASCommandItem(ToolItem).Command, 'cm_BriefView') then
+  begin
+    // One button switches the views, its picture is made of all three
+    Result := MobileViewGlyph(iIconSize, clBackColor);
+  end
   else if gMobileMode and (iIconSize > MOBILE_TOOLBAR_ICON) then
   begin
     // Bigger sizes of the tool bar icons are missing or have a different

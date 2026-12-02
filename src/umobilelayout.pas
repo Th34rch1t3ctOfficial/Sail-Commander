@@ -26,7 +26,14 @@ unit uMobileLayout;
 interface
 
 uses
-  Classes, SysUtils, Types;
+  Classes, SysUtils, Types, Graphics;
+
+{en
+   Joins three pictures: the first third of the first one,
+   the second third of the second one and the last third of the third one.
+   The pictures are not freed.
+}
+function JoinThirds(const ABitmaps: array of TBitmap): TBitmap;
 
 {en
    Applies mobile layout to the main window,
@@ -40,8 +47,8 @@ procedure MobileUpdatePanels;
 implementation
 
 uses
-  Controls, Graphics, Buttons, Forms, Menus, ExtCtrls, Math, LCLType, LMessages, uGlobs, uMobile, uFilePanelSelect,
-  uPixMapManager, KASToolBar, KASToolItems, uKASToolItemsExtended, uMobileUI, fMain
+  Controls, Buttons, Forms, Menus, ExtCtrls, Math, LCLType, LMessages, uGlobs, uMobile, uFilePanelSelect,
+  uPixMapManager, IntfGraphics, GraphType, FPImage, uTouchFileView, KASToolBar, KASToolItems, uKASToolItemsExtended, uMobileUI, fMain
 {$IF DEFINED(LCLQT5)}
   , qtwidgets, qt5
 {$ENDIF}
@@ -93,6 +100,7 @@ type
     procedure UpdateToolBarBounds;
     procedure UserInput(Sender: TObject; Msg: Cardinal);
     procedure MarkButtonClick(Sender: TObject);
+    procedure ViewButtonClick(Sender: TObject);
     procedure TopPanelResize(Sender: TObject);
   public
     FMenuHidden: Boolean;
@@ -456,12 +464,72 @@ end;
    opens the mark files dialog, terminal, multi-rename, synchronize
    directories and copy names to clipboard are not useful on a phone.
 }
+function JoinThirds(const ABitmaps: array of TBitmap): TBitmap;
+var
+  X, Y, W, H, I: Integer;
+  ASource: array[0..2] of TLazIntfImage;
+  ATarget: TLazIntfImage;
+  ABitmap, AMask: HBITMAP;
+begin
+  W:= ABitmaps[0].Width;
+  H:= ABitmaps[0].Height;
+  ATarget:= TLazIntfImage.Create(W, H, [riqfRGB, riqfAlpha]);
+  try
+    ATarget.CreateData;
+    for I:= 0 to 2 do
+      ASource[I]:= ABitmaps[I].CreateIntfImage;
+    try
+      for Y:= 0 to H - 1 do
+        for X:= 0 to W - 1 do
+        begin
+          I:= Min(2, X * 3 div W);
+          if (X < ASource[I].Width) and (Y < ASource[I].Height) then
+            ATarget.Colors[X, Y]:= ASource[I].Colors[X, Y]
+          else
+            ATarget.Colors[X, Y]:= colTransparent;
+        end;
+    finally
+      for I:= 0 to 2 do ASource[I].Free;
+    end;
+    ATarget.CreateBitmaps(ABitmap, AMask, True);
+    Result:= TBitmap.Create;
+    Result.Handle:= ABitmap;
+  finally
+    ATarget.Free;
+  end;
+end;
+
+procedure TLayoutHelper.ViewButtonClick(Sender: TObject);
+begin
+  // One button switches between the list and the big pictures
+  if frmMain.ActiveFrame is TTouchFileView then
+    with TTouchFileView(frmMain.ActiveFrame) do GridMode:= not GridMode;
+end;
+
 procedure UpdateToolBarButtons;
 var
   I: Integer;
   ACommand: String;
   AItem: TKASToolItem;
+  AViews: array[0..2] of TKASToolButton;
 begin
+  // The list, columns and thumbnails buttons become one button
+  FillChar(AViews, SizeOf(AViews), 0);
+  with frmMain.MainToolBar do
+  begin
+    for I:= 0 to ButtonCount - 1 do
+    begin
+      AItem:= Buttons[I].ToolItem;
+      if not (AItem is TKASCommandItem) then Continue;
+      ACommand:= TKASCommandItem(AItem).Command;
+      if SameText(ACommand, 'cm_BriefView') then AViews[0]:= Buttons[I]
+      else if SameText(ACommand, 'cm_ColumnsView') then AViews[1]:= Buttons[I]
+      else if SameText(ACommand, 'cm_ThumbnailsView') then AViews[2]:= Buttons[I];
+    end;
+    if Assigned(AViews[0]) then
+      AViews[0].OnClick:= @LayoutHelper.ViewButtonClick;
+  end;
+
   with frmMain.MainToolBar do
   begin
     for I:= ButtonCount - 1 downto 0 do
@@ -473,7 +541,8 @@ begin
          SameText(ACommand, 'cm_MarkMinus') or SameText(ACommand, 'cm_RunTerm') or
          SameText(ACommand, 'cm_Options') or
          SameText(ACommand, 'cm_MultiRename') or SameText(ACommand, 'cm_SyncDirs') or
-         SameText(ACommand, 'cm_CopyFullNamesToClip') then
+         SameText(ACommand, 'cm_CopyFullNamesToClip') or
+         SameText(ACommand, 'cm_ColumnsView') or SameText(ACommand, 'cm_ThumbnailsView') then
         RemoveButton(I)
       else if SameText(ACommand, 'cm_MarkInvert') then
         Buttons[I].OnClick:= @LayoutHelper.MarkButtonClick;

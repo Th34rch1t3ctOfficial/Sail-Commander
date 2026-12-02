@@ -27,7 +27,7 @@ interface
 uses
   Classes, SysUtils, Controls, Graphics, ExtCtrls, LMessages, LCLType, Types, Menus,
   uDisplayFile, DCXmlConfig, uTypes, uFileView, uFileViewWithMainCtrl,
-  uFile, uFileSource, uFileProperty;
+  uFile, uFileSource, uFileProperty, uThumbnails;
 
 type
 
@@ -100,12 +100,15 @@ type
     function GetMaxOffset: Integer;
     function GetRowCount: Integer;
     function GetRowRect(ARow: Integer): TRect;
-    function GetRowAt(Y: Integer): Integer;
+    function GetRowAt(X, Y: Integer): Integer;
+    function GetColumns: Integer;
+    function GetLineCount: Integer;
     procedure SetOffset(AValue: Integer);
     procedure StopKinetic;
     procedure tmKineticTimer(Sender: TObject);
     procedure tmLongPressTimer(Sender: TObject);
     procedure DrawRow(ARow: Integer; const ARect: TRect);
+    procedure DrawTile(ARow: Integer; const ARect: TRect);
     procedure DrawPlace(ARow: Integer; const ARect: TRect);
     procedure WMGetDlgCode(var Msg: TLMNoParams); message LM_GETDLGCODE;
   protected
@@ -143,6 +146,8 @@ type
     // Metrics in pixels
     FMargin: Integer;
     FRowHeight: Integer;
+    // Height of a list row, the header has the same height in the grid too
+    FListRowHeight: Integer;
     FIconColumn: Integer;
     FNameHeight: Integer;
     FDetailHeight: Integer;
@@ -153,6 +158,18 @@ type
     FPlacesMode: Boolean;
     FOpenMenu: TPopupMenu;
     FOpenIndex: PtrInt;
+    // Grid of big pictures (thumbnails) instead of the list
+    FGridMode: Boolean;
+    FColumns: Integer;
+    FTileWidth: Integer;
+    FThumbSize: Integer;
+    FBitmapList: TBitmapList;
+    FThumbnailManager: TThumbnailManager;
+    procedure SetGridMode(AValue: Boolean);
+    procedure UpdateGrid;
+    procedure ClearThumbnails;
+    procedure ThumbnailsRetrieverOnUpdate(const UpdatedFile: TDisplayFile; const UserData: Pointer);
+    procedure ThumbnailsRetrieverOnAbort(AStart: Integer; AList: TFPList);
     procedure ClearPlaces;
     procedure LoadPlaces;
     procedure ShowPlaces;
@@ -186,6 +203,7 @@ type
     procedure DoFileUpdated(AFile: TDisplayFile; UpdatedProperties: TFilePropertiesTypes = []); override;
     procedure DoHandleKeyDown(var Key: Word; Shift: TShiftState); override;
     procedure DoUpdateView; override;
+    procedure EnsureDisplayProperties; override;
     procedure FileSourceFileListLoaded; override;
     function GetActiveFileIndex: PtrInt; override;
     function GetFileIndexFromCursor(X, Y: Integer; out AtFileList: Boolean): PtrInt; override;
@@ -208,8 +226,13 @@ type
        Marks files and/or directories which match the mask.
     }
     procedure MarkByMask(const AMask: String; AFiles, AFolders: Boolean; AMode: TMarkMode);
+    procedure LoadConfiguration(AConfig: TXmlConfig; ANode: TXmlNode); override;
     procedure SaveConfiguration(AConfig: TXmlConfig; ANode: TXmlNode; ASaveHistory: Boolean); override;
     procedure UpdateColor; override;
+    {en
+       Big pictures (thumbnails) in a grid instead of the list
+    }
+    property GridMode: Boolean read FGridMode write SetGridMode;
   end;
 
 implementation
@@ -218,7 +241,8 @@ uses
   LCLIntf, LCLProc, Forms, Math, StdCtrls,
   DCOSUtils, DCStrUtils, uGlobs, uLng, uPixmapManager, uDCUtils, uFileFunctions,
   uFileSourceProperty, uFileViewWithGrid, uOrderedFileView, uMobile, uDrive,
-  uOSUtils, uSysFolders, uKeyboard, uHotDir, uMasks, uMobileUI, uOSForms, fMain
+  uOSUtils, uSysFolders, uKeyboard, uHotDir, uMasks, uMobileUI, uOSForms, fMain,
+  uFileViewWorker, uThumbFileView
 {$IF DEFINED(UNIX)}
   , uMimeType
 {$ENDIF}
@@ -380,7 +404,7 @@ begin
   V:= FFileView;
   AWidth:= gIconsSize + V.FMargin * 2;
   Result.Top:= GetPathHeight;
-  Result.Bottom:= Result.Top + V.FRowHeight;
+  Result.Bottom:= Result.Top + V.FListRowHeight;
   case AZone of
     hzRefresh:
       Result.Right:= ClientWidth - V.FMargin;
@@ -518,7 +542,7 @@ end;
 
 procedure TTouchHeader.UpdateView;
 begin
-  Height:= GetPathHeight + FFileView.FRowHeight + 1;
+  Height:= GetPathHeight + FFileView.FListRowHeight + 1;
   Invalidate;
 end;
 
@@ -561,23 +585,60 @@ begin
     Result:= 0;
 end;
 
-function TTouchList.GetMaxOffset: Integer;
+{en
+   Number of items in one line: the list has one, the grid more
+}
+function TTouchList.GetColumns: Integer;
 begin
-  Result:= Max(0, GetRowCount * FFileView.FRowHeight - ClientHeight);
+  if FFileView.FGridMode and not FFileView.FPlacesMode then
+    Result:= Max(1, FFileView.FColumns)
+  else
+    Result:= 1;
 end;
 
-function TTouchList.GetRowRect(ARow: Integer): TRect;
+function TTouchList.GetLineCount: Integer;
 begin
-  Result.Left:= 0;
-  Result.Right:= ClientWidth;
-  Result.Top:= ARow * FFileView.FRowHeight - FOffset;
+  Result:= (GetRowCount + GetColumns - 1) div GetColumns;
+end;
+
+function TTouchList.GetMaxOffset: Integer;
+begin
+  Result:= Max(0, GetLineCount * FFileView.FRowHeight - ClientHeight);
+end;
+
+{en
+   Rectangle of an item (a row of the list or a tile of the grid)
+}
+function TTouchList.GetRowRect(ARow: Integer): TRect;
+var
+  AColumns: Integer;
+begin
+  AColumns:= GetColumns;
+  if AColumns = 1 then
+  begin
+    Result.Left:= 0;
+    Result.Right:= ClientWidth;
+  end
+  else begin
+    Result.Left:= (ARow mod AColumns) * FFileView.FTileWidth;
+    Result.Right:= Result.Left + FFileView.FTileWidth;
+  end;
+  Result.Top:= (ARow div AColumns) * FFileView.FRowHeight - FOffset;
   Result.Bottom:= Result.Top + FFileView.FRowHeight;
 end;
 
-function TTouchList.GetRowAt(Y: Integer): Integer;
+function TTouchList.GetRowAt(X, Y: Integer): Integer;
+var
+  AColumn: Integer;
 begin
   if (Y < 0) or (FFileView.FRowHeight <= 0) then Exit(-1);
   Result:= (Y + FOffset) div FFileView.FRowHeight;
+  if GetColumns > 1 then
+  begin
+    AColumn:= X div Max(1, FFileView.FTileWidth);
+    if (AColumn < 0) or (AColumn >= GetColumns) then Exit(-1);
+    Result:= Result * GetColumns + AColumn;
+  end;
   if Result >= GetRowCount then Result:= -1;
 end;
 
@@ -690,7 +751,7 @@ begin
         FLongPress:= False;
         FDownPoint:= Classes.Point(X, Y);
         FDownOffset:= FOffset;
-        FPressedRow:= GetRowAt(Y);
+        FPressedRow:= GetRowAt(X, Y);
         FLastY:= Y;
         FLastTime:= GetTickCount64;
         FVelocity:= 0;
@@ -704,10 +765,10 @@ begin
         FDownPoint:= Classes.Point(X, Y);
         if FFileView.FPlacesMode then
           Exit;
-        if GetRowAt(Y) < 0 then
+        if GetRowAt(X, Y) < 0 then
           FFileView.LongPressFile(InvalidFileIndex, FDownPoint)
         else
-          FFileView.LongPressFile(FFileView.RowToIndex(GetRowAt(Y)), FDownPoint);
+          FFileView.LongPressFile(FFileView.RowToIndex(GetRowAt(X, Y)), FDownPoint);
       end;
   end;
 end;
@@ -774,12 +835,20 @@ begin
       tmKinetic.Enabled:= True;
     end;
   end
-  else if (ARow >= 0) and (ARow = GetRowAt(Y)) then
+  else if (ARow >= 0) and (ARow = GetRowAt(X, Y)) then
   begin
     if FFileView.FPlacesMode then
       FFileView.OpenPlace(ARow)
     else
-      FFileView.TapFile(FFileView.RowToIndex(ARow), X < FFileView.FIconColumn);
+    begin
+      if GetColumns > 1 then
+        // The circle in the corner of a tile selects the file
+        FFileView.TapFile(FFileView.RowToIndex(ARow),
+          (X - GetRowRect(ARow).Left < FFileView.FMargin * 5) and
+          (Y - GetRowRect(ARow).Top < FFileView.FMargin * 5))
+      else
+        FFileView.TapFile(FFileView.RowToIndex(ARow), X < FFileView.FIconColumn);
+    end;
   end;
 end;
 
@@ -793,8 +862,125 @@ end;
 procedure TTouchList.Resize;
 begin
   inherited Resize;
+  FFileView.UpdateGrid;
   if FOffset > GetMaxOffset then SetOffset(GetMaxOffset);
   FFileView.Notify([fvnVisibleFilePropertiesChanged]);
+end;
+
+procedure TTouchList.DrawTile(ARow: Integer; const ARect: TRect);
+var
+  R: TRect;
+  AIndex: PtrInt;
+  ABitmap: TBitmap;
+  V: TTouchFileView;
+  AFile: TDisplayFile;
+  AStyle: TTextStyle;
+  ASize, X, Y, W, H, D: Integer;
+  ATextColor, ABackColor: TColor;
+begin
+  V:= FFileView;
+  AIndex:= V.RowToIndex(ARow);
+  AFile:= V.FFiles[AIndex];
+
+  with gColors.FilePanel^ do
+  begin
+    ABackColor:= V.DimColor(BackColor);
+    ATextColor:= AFile.TextColor;
+    if (ATextColor = clDefault) or (ATextColor = clNone) then
+      ATextColor:= ForeColor;
+    Canvas.Brush.Style:= bsSolid;
+    Canvas.Brush.Color:= ABackColor;
+    Canvas.FillRect(ARect);
+    if AFile.Selected then
+    begin
+      ATextColor:= MarkColor;
+      ABackColor:= BlendColor(ABackColor, MarkColor, 22);
+    end
+    else begin
+      ABackColor:= BlendColor(ABackColor, ForeColor, 6);
+    end;
+    if (AIndex = V.FActiveIndex) and V.Active and Focused then
+      ABackColor:= BlendColor(ABackColor, ForeColor, 10);
+    if (ARow = FPressedRow) then
+      ABackColor:= BlendColor(ABackColor, ForeColor, 18);
+  end;
+
+  // Card
+  R:= ARect;
+  InflateRect(R, -V.FMargin div 2, -V.FMargin div 2);
+  Canvas.Brush.Color:= ABackColor;
+  Canvas.Pen.Style:= psClear;
+  Canvas.RoundRect(R, V.FMargin * 2, V.FMargin * 2);
+
+  // Picture: thumbnail or a big icon
+  ASize:= V.FThumbSize;
+  X:= R.Left + (R.Width - ASize) div 2;
+  Y:= R.Top + V.FMargin;
+  ABitmap:= nil;
+  if InRange(AFile.Tag, 0, V.FBitmapList.Count - 1) then
+    ABitmap:= V.FBitmapList[AFile.Tag];
+  if Assigned(ABitmap) and (ABitmap.Width > 0) and (ABitmap.Height > 0) then
+  begin
+    W:= ABitmap.Width;
+    H:= ABitmap.Height;
+    if (W > ASize) or (H > ASize) then
+    begin
+      if W >= H then
+      begin
+        H:= H * ASize div W;
+        W:= ASize;
+      end
+      else begin
+        W:= W * ASize div H;
+        H:= ASize;
+      end;
+    end;
+    Canvas.StretchDraw(Classes.Rect(X + (ASize - W) div 2, Y + (ASize - H) div 2,
+                                    X + (ASize - W) div 2 + W, Y + (ASize - H) div 2 + H), ABitmap);
+  end
+  else if gShowIcons <> sim_none then
+  begin
+    // The icon in the middle of the picture place
+    D:= ASize * 2 div 3;
+    PixMapManager.DrawBitmap(AFile, Canvas, X + (ASize - D) div 2, Y + (ASize - D) div 2, D, D);
+    if AFile.FSFile.IsDirectory and V.IsHomeFolder(AFile.FSFile.Path) then
+      DrawFolderEmblem(Canvas, X + (ASize - D) div 2, Y + (ASize - D) div 2, D,
+                       FolderEmblemKey(AFile.FSFile.Name));
+  end;
+
+  // Selection circle in the corner
+  D:= V.FMargin * 3;
+  X:= R.Left + V.FMargin;
+  Y:= R.Top + V.FMargin;
+  Canvas.Pen.Style:= psSolid;
+  Canvas.Pen.Width:= Max(1, MobilePx(2));
+  Canvas.Pen.Color:= BlendColor(ABackColor, ATextColor, 70);
+  if AFile.Selected then
+  begin
+    Canvas.Brush.Color:= gColors.FilePanel^.MarkColor;
+    Canvas.Ellipse(X, Y, X + D, Y + D);
+  end
+  else if AFile.FSFile.Name <> '..' then
+  begin
+    Canvas.Brush.Style:= bsClear;
+    Canvas.Ellipse(X, Y, X + D, Y + D);
+  end;
+
+  // Name, at most two lines
+  V.SetDetailFont(Canvas.Font);
+  Canvas.Font.Color:= ATextColor;
+  Canvas.Brush.Style:= bsClear;
+  AStyle:= Canvas.TextStyle;
+  AStyle.Alignment:= taCenter;
+  AStyle.Layout:= tlTop;
+  AStyle.SingleLine:= False;
+  AStyle.Wordbreak:= True;
+  AStyle.Clipping:= True;
+  AStyle.EndEllipsis:= True;
+  R.Top:= R.Top + V.FMargin * 2 + V.FThumbSize;
+  R.Bottom:= Min(R.Bottom - V.FMargin div 2, R.Top + V.FDetailHeight * 2);
+  InflateRect(R, -V.FMargin div 2, 0);
+  Canvas.TextRect(R, R.Left, R.Top, AFile.FSFile.Name, AStyle);
 end;
 
 procedure TTouchList.DrawRow(ARow: Integer; const ARect: TRect);
@@ -963,19 +1149,21 @@ begin
     Exit;
   end;
 
-  AFirst:= FOffset div V.FRowHeight;
-  ALast:= Min(GetRowCount - 1, (FOffset + ClientHeight - 1) div V.FRowHeight);
+  AFirst:= (FOffset div V.FRowHeight) * GetColumns;
+  ALast:= Min(GetRowCount - 1, ((FOffset + ClientHeight - 1) div V.FRowHeight + 1) * GetColumns - 1);
 
   for ARow:= AFirst to ALast do
   begin
     if V.FPlacesMode then
       DrawPlace(ARow, GetRowRect(ARow))
+    else if GetColumns > 1 then
+      DrawTile(ARow, GetRowRect(ARow))
     else
       DrawRow(ARow, GetRowRect(ARow));
   end;
 
   // Scroll position indicator
-  AContent:= GetRowCount * V.FRowHeight;
+  AContent:= GetLineCount * V.FRowHeight;
   if AContent > ClientHeight then
   begin
     AHeight:= Max(MobilePx(24), Int64(ClientHeight) * ClientHeight div AContent);
@@ -1005,6 +1193,10 @@ begin
 
   FHeader:= TTouchHeader.Create(Self, Self);
 
+  FColumns:= 1;
+  FBitmapList:= TBitmapList.Create(True);
+  FThumbnailManager:= TThumbnailManager.Create(Self, gColors.FilePanel^.BackColor);
+
   // By default always use some properties.
   FilePropertiesNeeded:= [fpName,
                           fpSize,            // For info panel (total size, selected size)
@@ -1021,6 +1213,7 @@ begin
   ClearPlaces;
   ClearIcons;
   inherited Destroy;
+  FreeAndNil(FBitmapList);
 end;
 
 procedure TTouchFileView.ClearIcons;
@@ -1361,6 +1554,122 @@ begin
     FIconColumn:= FMargin * 2;
   end;
   FRowHeight:= FRowHeight + gExtraLineSpan;
+  FListRowHeight:= FRowHeight;
+  UpdateGrid;
+end;
+
+procedure TTouchFileView.UpdateGrid;
+var
+  AWidth: Integer;
+begin
+  if not FGridMode then
+  begin
+    FColumns:= 1;
+    Exit;
+  end;
+  // Tiles about as big as on a phone gallery, at least three in a line
+  AWidth:= Max(1, FList.ClientWidth);
+  FColumns:= Max(3, AWidth div MobilePx(120));
+  FTileWidth:= AWidth div FColumns;
+  FThumbSize:= Max(16, FTileWidth - FMargin * 3);
+  FRowHeight:= FThumbSize + FMargin * 3 + FDetailHeight * 2 + FMargin div 2;
+end;
+
+procedure TTouchFileView.SetGridMode(AValue: Boolean);
+var
+  AIndex: PtrInt;
+begin
+  if FGridMode = AValue then Exit;
+  AIndex:= FActiveIndex;
+  FGridMode:= AValue;
+  if not FGridMode then ClearThumbnails;
+  UpdateMetrics;
+  FHeader.UpdateView;
+  FList.StopKinetic;
+  FList.Offset:= 0;
+  FList.UpdateScroll;
+  if IsFileIndexInRange(AIndex) then
+    FList.MakeVisible(IndexToRow(AIndex));
+  FList.Invalidate;
+  Notify([fvnVisibleFilePropertiesChanged]);
+end;
+
+procedure TTouchFileView.ClearThumbnails;
+var
+  I: Integer;
+begin
+  FBitmapList.Clear;
+  if Assigned(FFiles) then
+    for I:= 0 to FFiles.Count - 1 do FFiles[I].Tag:= -1;
+end;
+
+procedure TTouchFileView.ThumbnailsRetrieverOnAbort(AStart: Integer; AList: TFPList);
+var
+  ADisplayFile: TDisplayFile;
+begin
+  while AStart < AList.Count do
+  begin
+    ADisplayFile:= TDisplayFile(AList[AStart]);
+    if IsReferenceValid(ADisplayFile) then
+      ADisplayFile.Busy:= ADisplayFile.Busy - [bsTag];
+    Inc(AStart);
+  end;
+end;
+
+procedure TTouchFileView.ThumbnailsRetrieverOnUpdate(const UpdatedFile: TDisplayFile; const UserData: Pointer);
+var
+  OrigDisplayFile: TDisplayFile absolute UserData;
+begin
+  if not IsReferenceValid(OrigDisplayFile) then Exit;
+  OrigDisplayFile.Busy:= OrigDisplayFile.Busy - [bsTag];
+  if (UpdatedFile.Tag <> -1) and (OrigDisplayFile.Tag = -1) then
+  begin
+    OrigDisplayFile.Tag:= UpdatedFile.Tag;
+    FList.Invalidate;
+  end;
+end;
+
+procedure TTouchFileView.EnsureDisplayProperties;
+var
+  I: Integer;
+  AFile: TDisplayFile;
+  AVisible: TRange;
+  AWorker: TFileViewWorker;
+  AFileList: TFVWorkerFileList = nil;
+begin
+  if FGridMode and not FPlacesMode and not (csDestroying in ComponentState) and
+     (GetCurrentWorkType <> fvwtCreate) and not IsEmpty and
+     (fspDirectAccess in FileSource.Properties) then
+  begin
+    // Pictures are made in the background, like in the thumbnails view
+    gThumbSize.cx:= FThumbSize;
+    gThumbSize.cy:= FThumbSize;
+    AVisible:= GetVisibleFilesIndexes;
+    try
+      for I:= AVisible.First to AVisible.Last do
+      begin
+        AFile:= FFiles[I];
+        if (AFile.Tag < 0) and AFile.FSFile.IsNameValid and (AFile.Busy * [bsTag] = []) and
+           not AFile.FSFile.IsDirectory then
+        begin
+          if not Assigned(AFileList) then AFileList:= TFVWorkerFileList.Create;
+          AFileList.AddClone(AFile, AFile);
+          AFile.Busy:= AFile.Busy + [bsTag];
+        end;
+      end;
+      if Assigned(AFileList) and (AFileList.Count > 0) then
+      begin
+        AWorker:= TFileThumbnailsRetriever.Create(FileSource, WorkersThread, FBitmapList,
+                    @ThumbnailsRetrieverOnUpdate, @ThumbnailsRetrieverOnAbort,
+                    FThumbnailManager, AFileList);
+        AddWorker(AWorker, True);
+        WorkersThread.QueueFunction(@AWorker.StartParam);
+      end;
+    finally
+      AFileList.Free;
+    end;
+  end;
+  inherited EnsureDisplayProperties;
 end;
 
 procedure TTouchFileView.UpdateFreeSpace;
@@ -1551,6 +1860,7 @@ end;
 
 procedure TTouchFileView.AfterChangePath;
 begin
+  FBitmapList.Clear;
   inherited AfterChangePath;
 
   HidePlaces;
@@ -1738,7 +2048,7 @@ var
   ARow: Integer;
 begin
   AtFileList:= True;
-  ARow:= FList.GetRowAt(Y);
+  ARow:= FList.GetRowAt(X, Y);
   if (ARow < 0) or FPlacesMode then
     Result:= InvalidFileIndex
   else
@@ -1753,6 +2063,14 @@ end;
 function TTouchFileView.GetIconRect(FileIndex: PtrInt): TRect;
 begin
   Result:= GetFileRect(FileIndex);
+  if FGridMode then
+  begin
+    Result.Left:= Result.Left + (Result.Width - FThumbSize) div 2;
+    Result.Top:= Result.Top + FMargin * 3 div 2;
+    Result.Right:= Result.Left + FThumbSize;
+    Result.Bottom:= Result.Top + FThumbSize;
+    Exit;
+  end;
   Result.Left:= Result.Left + (FIconColumn - gIconsSize) div 2;
   Result.Top:= Result.Top + (FRowHeight - gIconsSize) div 2;
   Result.Right:= Result.Left + gIconsSize;
@@ -1767,8 +2085,8 @@ begin
     Result.Last:= -1;
   end
   else begin
-    Result.First:= RowToIndex(FList.Offset div FRowHeight);
-    Result.Last:= RowToIndex((FList.Offset + FList.ClientHeight - 1) div FRowHeight);
+    Result.First:= RowToIndex((FList.Offset div FRowHeight) * FList.GetColumns);
+    Result.Last:= RowToIndex(((FList.Offset + FList.ClientHeight - 1) div FRowHeight + 1) * FList.GetColumns - 1);
     if Result.Last >= FFiles.Count then Result.Last:= FFiles.Count - 1;
     if Result.First > Result.Last then Result.First:= Result.Last;
   end;
@@ -1862,6 +2180,14 @@ end;
 function TTouchFileView.Clone(NewParent: TWinControl): TTouchFileView;
 begin
   Result:= TTouchFileView.Create(NewParent, Self);
+  Result.GridMode:= FGridMode;
+end;
+
+procedure TTouchFileView.LoadConfiguration(AConfig: TXmlConfig; ANode: TXmlNode);
+begin
+  inherited LoadConfiguration(AConfig, ANode);
+  FGridMode:= AConfig.GetAttr(ANode, 'Grid', False);
+  UpdateMetrics;
 end;
 
 procedure TTouchFileView.SaveConfiguration(AConfig: TXmlConfig; ANode: TXmlNode; ASaveHistory: Boolean);
@@ -1869,6 +2195,7 @@ begin
   inherited SaveConfiguration(AConfig, ANode, ASaveHistory);
 
   AConfig.SetAttr(ANode, 'Type', 'touch');
+  AConfig.SetAttr(ANode, 'Grid', FGridMode);
 end;
 
 procedure TTouchFileView.UpdateColor;
