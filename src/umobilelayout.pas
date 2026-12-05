@@ -47,7 +47,7 @@ procedure MobileUpdatePanels;
 implementation
 
 uses
-  Controls, StdCtrls, Buttons, Forms, Menus, ExtCtrls, Math, LCLType, LMessages, uGlobs, uMobile, uFilePanelSelect,
+  Controls, StdCtrls, EditBtn, GroupedEdit, Buttons, Forms, Menus, ExtCtrls, Math, LCLType, LMessages, uGlobs, uMobile, uFilePanelSelect,
   uPixMapManager, IntfGraphics, GraphType, FPImage, uTouchFileView,
   uOperationsManager, uFileSourceOperation, uLng, KASToolBar, KASToolItems, uKASToolItemsExtended, uMobileUI, fMain
 {$IF DEFINED(LCLQT5)}
@@ -165,6 +165,8 @@ type
     procedure KeysResize(Sender: TObject);
     procedure CloseOperations(Data: PtrInt);
     procedure UpdateMainView(Data: PtrInt);
+    procedure RunTestCommand(Data: PtrInt);
+    procedure TestTimer(Sender: TObject);
     procedure UpdateTopPanel;
     procedure UpdateSideBar;
     procedure FormVisibleChanged(Sender: TObject; Form: TCustomForm);
@@ -173,11 +175,15 @@ type
     procedure BackButtonClick(Sender: TObject);
     procedure FormMenuClick(Sender: TObject);
     procedure CardResize(Sender: TObject);
+    procedure LateCardResize(Data: PtrInt);
     procedure ShowAsCard(AForm: TCustomForm);
   end;
 
 var
+  AutoSizedCards: TFPList = nil;
+  LateCards: TFPList = nil;
   LayoutHelper: TLayoutHelper = nil;
+  TestCommandQueued: Boolean = False;
 
 { Operations }
 
@@ -436,6 +442,37 @@ begin
 end;
 
 { TLayoutHelper }
+
+procedure TLayoutHelper.TestTimer(Sender: TObject);
+begin
+  TTimer(Sender).Enabled:= False;
+  RunTestCommand(1);
+end;
+
+procedure TLayoutHelper.RunTestCommand(Data: PtrInt);
+var
+  ACommand: String;
+begin
+  // Only for testing: DC_MOBILE_RUN=cm_Command shows its window after the start
+  ACommand:= GetEnvironmentVariable('DC_MOBILE_RUN');
+  if (ACommand = EmptyStr) or not Assigned(frmMain) then Exit;
+  if Data = 0 then
+  begin
+    // Time to select files
+    with TTimer.Create(frmMain) do
+    begin
+      Interval:= StrToIntDef(GetEnvironmentVariable('DC_MOBILE_RUN_DELAY'), 100);
+      OnTimer:= @TestTimer;
+      Enabled:= True;
+    end;
+    Exit;
+  end;
+  if Pos(' ', ACommand) > 0 then
+    frmMain.Commands.Commands.ExecuteCommand(Copy(ACommand, 1, Pos(' ', ACommand) - 1),
+                                             [Copy(ACommand, Pos(' ', ACommand) + 1, MaxInt)])
+  else
+    frmMain.Commands.Commands.ExecuteCommand(ACommand, []);
+end;
 
 procedure TLayoutHelper.UpdateMainView(Data: PtrInt);
 begin
@@ -767,22 +804,247 @@ begin
   Result:= nil;
 end;
 
+{en
+   Controls of a dialog fit the width of a phone: long texts are wrapped
+   and the minimal widths from the desktop are not kept
+}
+procedure FitControls(AControl: TWinControl);
+var
+  I: Integer;
+  AChild: TControl;
+begin
+  for I:= 0 to AControl.ControlCount - 1 do
+  begin
+    AChild:= AControl.Controls[I];
+    AChild.Constraints.MinWidth:= 0;
+    if (AChild is TCustomLabel) and not (AChild is TCustomStaticText) then
+      TLabel(AChild).WordWrap:= True;
+    if AChild is TWinControl then
+      FitControls(TWinControl(AChild));
+  end;
+end;
+
+{en
+   Controls which are wider than their parent (fixed widths of a desktop
+   layout) are made as wide as the parent and follow its right edge
+}
+procedure FitWidths(AControl: TWinControl);
+var
+  I, AMargin: Integer;
+  AChild: TControl;
+begin
+  AMargin:= MobilePx(6);
+  for I:= 0 to AControl.ControlCount - 1 do
+  begin
+    AChild:= AControl.Controls[I];
+    // Texts are not narrowed, a wrapped text would cover the next row,
+    // buttons would cut their captions
+    if not (AChild is TWinControl) or (AChild is TCustomButton) then Continue;
+    // Panels which size themselves would grow with long texts, they keep
+    // the width of the dialog instead
+    if (AChild.Align = alNone) and AChild.AutoSize and
+       ((AChild is TCustomPanel) or (AChild is TCustomGroupBox)) and
+       not (akRight in AChild.Anchors) then
+    begin
+      AChild.AnchorSideRight.Control:= AControl;
+      AChild.AnchorSideRight.Side:= asrBottom;
+      AChild.BorderSpacing.Right:= AMargin;
+      AChild.Anchors:= AChild.Anchors + [akRight];
+    end
+    else if (AChild.Align = alNone) and AChild.Visible and
+       (AChild.Left + AChild.Width > AControl.ClientWidth) and
+       (AChild.Left < AControl.ClientWidth - AMargin * 4) then
+    begin
+      AChild.AnchorSideRight.Control:= nil;
+      AChild.Anchors:= AChild.Anchors + [akRight] - [akLeft] + [akLeft];
+      AChild.Width:= AControl.ClientWidth - AChild.Left - AMargin;
+    end;
+    if AChild is TWinControl then
+      FitWidths(TWinControl(AChild));
+  end;
+end;
+
+{en
+   An edit to the right of its label (a desktop row) is put below the label,
+   so both have the whole width of a phone
+}
+procedure StackLabels(AControl: TWinControl);
+var
+  I, J: Integer;
+  ALabel, AChild, ATopControl: TControl;
+  ATopSide: TAnchorSideReference;
+begin
+  for I:= 0 to AControl.ControlCount - 1 do
+  begin
+    AChild:= AControl.Controls[I];
+    if (AChild is TCustomEdit) or (AChild is TCustomComboBox) or
+       (AChild is TCustomAbstractGroupedEdit) then
+    begin
+      // The label of the edit: the edit is next to it, or it is centered to the edit
+      ALabel:= nil;
+      if (AChild.AnchorSideLeft.Control is TCustomLabel) and
+         (AChild.AnchorSideLeft.Side = asrBottom) and
+         (AChild.AnchorSideLeft.Control.Parent = AControl) then
+        ALabel:= AChild.AnchorSideLeft.Control
+      else begin
+        for J:= 0 to AControl.ControlCount - 1 do
+          if (AControl.Controls[J] is TCustomLabel) and
+             (AControl.Controls[J].AnchorSideTop.Control = AChild) and
+             (AControl.Controls[J].AnchorSideTop.Side = asrCenter) and
+             (AControl.Controls[J].Left < AChild.Left) then
+          begin
+            ALabel:= AControl.Controls[J];
+            Break;
+          end;
+      end;
+      if Assigned(ALabel) and (ALabel.AnchorSideTop.Control <> AChild.AnchorSideTop.Control) or
+         (Assigned(ALabel) and (AChild.AnchorSideTop.Control <> ALabel)) then
+      begin
+        // The label takes the place of the edit
+        ATopControl:= AChild.AnchorSideTop.Control;
+        ATopSide:= AChild.AnchorSideTop.Side;
+        ALabel.AnchorSideTop.Control:= nil;
+        if Assigned(ATopControl) and (ATopControl <> ALabel) then
+        begin
+          ALabel.AnchorSideTop.Control:= ATopControl;
+          ALabel.AnchorSideTop.Side:= ATopSide;
+        end
+        else
+          ALabel.Top:= AChild.Top;
+        ALabel.BorderSpacing.Top:= MobilePx(6);
+        ALabel.Anchors:= ALabel.Anchors + [akTop];
+        // The edit is below the label, as wide as the dialog
+        AChild.AnchorSideTop.Control:= ALabel;
+        AChild.AnchorSideTop.Side:= asrBottom;
+        AChild.AnchorSideLeft.Control:= ALabel;
+        AChild.AnchorSideLeft.Side:= asrTop;
+        AChild.BorderSpacing.Left:= 0;
+        AChild.BorderSpacing.Top:= MobilePx(2);
+        AChild.AnchorSideRight.Control:= AControl;
+        AChild.AnchorSideRight.Side:= asrBottom;
+        AChild.BorderSpacing.Right:= MobilePx(6);
+        AChild.Anchors:= AChild.Anchors + [akLeft, akTop, akRight];
+      end;
+    end;
+    if AChild is TWinControl then
+      StackLabels(TWinControl(AChild));
+  end;
+end;
+
+{en
+   Panels with buttons grow with the buttons, which are bigger on a phone
+}
+procedure FitButtonPanels(AControl: TWinControl);
+var
+  I: Integer;
+  AHasButtons: Boolean = False;
+begin
+  for I:= 0 to AControl.ControlCount - 1 do
+  begin
+    if AControl.Controls[I] is TCustomButton then AHasButtons:= True;
+    if AControl.Controls[I] is TWinControl then
+      FitButtonPanels(TWinControl(AControl.Controls[I]));
+  end;
+  if AHasButtons and (AControl is TCustomPanel) and (AControl.Align <> alClient) then
+    AControl.AutoSize:= True;
+end;
+
+procedure FitCard(AForm: TCustomForm);
+begin
+  FitButtonPanels(AForm);
+  FitControls(AForm);
+  StackLabels(AForm);
+  FitWidths(AForm);
+end;
+
+{en
+   Height which the controls of a dialog need after they are laid out
+}
+function ContentHeight(AControl: TWinControl): Integer;
+var
+  I, ABottom, W, H: Integer;
+  AChild: TControl;
+begin
+  Result:= 0;
+  for I:= 0 to AControl.ControlCount - 1 do
+  begin
+    AChild:= AControl.Controls[I];
+    if not AChild.Visible then Continue;
+    if AChild.Align in [alClient, alBottom, alLeft, alRight] then
+    begin
+      // It fills the rest of the dialog, its content decides
+      W:= 0;
+      H:= 0;
+      if AChild is TWinControl then
+        H:= ContentHeight(TWinControl(AChild))
+      else
+        AChild.GetPreferredSize(W, H, True, False);
+      ABottom:= AChild.Top + H;
+    end
+    else
+      ABottom:= AChild.Top + AChild.Height;
+    Result:= Max(Result, ABottom + AChild.BorderSpacing.Bottom + AChild.BorderSpacing.Around);
+  end;
+  Result:= Result + AControl.ChildSizing.TopBottomSpacing + MobilePx(10);
+end;
+
+var
+  CardResizing: Boolean = False;
+
+procedure TLayoutHelper.LateCardResize(Data: PtrInt);
+var
+  I: Integer;
+  AForm: Pointer;
+begin
+  while LateCards.Count > 0 do
+  begin
+    AForm:= LateCards[0];
+    LateCards.Delete(0);
+    // The dialog could be closed meanwhile
+    for I:= 0 to Screen.CustomFormCount - 1 do
+      if Pointer(Screen.CustomForms[I]) = AForm then
+      begin
+        CardResize(TCustomForm(AForm));
+        Break;
+      end;
+  end;
+end;
+
 procedure TLayoutHelper.CardResize(Sender: TObject);
 var
   AForm: TCustomForm absolute Sender;
-  AHeight: Integer;
+  AHeight, AMaxHeight, APreferredWidth, APreferredHeight: Integer;
 begin
-  if AForm.Parent <> frmMain then Exit;
-  if AForm.Width > frmMain.ClientWidth - MobilePx(16) then
-  begin
-    AForm.AutoSize:= False;
-    AForm.Width:= frmMain.ClientWidth - MobilePx(24);
+  if (AForm.Parent <> frmMain) or CardResizing then Exit;
+  CardResizing:= True;
+  try
+    // Never wider than the phone
+    if AForm.Width <> frmMain.ClientWidth - MobilePx(24) then
+      AForm.Width:= frmMain.ClientWidth - MobilePx(24);
+    // The dialog is narrower than on a desktop, so its content can be higher
+    AHeight:= AForm.Height;
+    if not AForm.AutoSize then
+    begin
+      APreferredWidth:= 0;
+      APreferredHeight:= 0;
+      AForm.InvalidatePreferredSize;
+      AForm.GetPreferredSize(APreferredWidth, APreferredHeight, True, False);
+      // A dialog which sized itself gets the height of its content
+      APreferredHeight:= Max(APreferredHeight, ContentHeight(AForm));
+      if (AutoSizedCards.IndexOf(AForm) >= 0) and (APreferredHeight > 0) then
+        AHeight:= APreferredHeight
+      else
+        AHeight:= Max(AHeight, APreferredHeight);
+    end;
+    // In the middle of the upper part, the keyboard is below
+    AMaxHeight:= frmMain.ClientHeight - MobileTopMargin - MobilePx(16);
+    AHeight:= Min(AHeight, AMaxHeight);
+    if AForm.Height <> AHeight then AForm.Height:= AHeight;
+    AForm.Left:= Max(0, (frmMain.ClientWidth - AForm.Width) div 2);
+    AForm.Top:= Max(MobileTopMargin + MobilePx(8), (frmMain.ClientHeight - AForm.Height) div 4);
+  finally
+    CardResizing:= False;
   end;
-  // In the middle of the upper part, the keyboard is below
-  AHeight:= Min(AForm.Height, frmMain.ClientHeight - MobileTopMargin - MobilePx(16));
-  if AForm.Height <> AHeight then AForm.Height:= AHeight;
-  AForm.Left:= (frmMain.ClientWidth - AForm.Width) div 2;
-  AForm.Top:= Max(MobileTopMargin + MobilePx(8), (frmMain.ClientHeight - AForm.Height) div 4);
 end;
 
 {en
@@ -814,12 +1076,17 @@ begin
   AForm.Parent:= frmMain;
   AForm.Align:= alNone;
   AForm.Anchors:= [akLeft, akTop];
+  // The size is computed for the width of the phone, not for the desktop
+  if AForm.AutoSize and (AutoSizedCards.IndexOf(AForm) < 0) then
+    AutoSizedCards.Add(AForm);
+  AForm.AutoSize:= False;
   AForm.Width:= AWidth;
   // Moving the window into the main one closes its own window, which
   // a dialog takes as the cancel button
   AForm.ModalResult:= mrNone;
   FixButtonResults(AForm);
   HideQueueButtons(AForm);
+  FitCard(AForm);
   CardResize(AForm);
   AForm.BringToFront;
 end;
@@ -876,6 +1143,8 @@ begin
     ABar.BevelOuter:= bvNone;
     ABar.Caption:= EmptyStr;
     ABar.Height:= MobileTopMargin;
+    ABar.Color:= clBlack;
+    ABar.ParentBackground:= False;
     ABar.Top:= -2000;
     ABar.Align:= alTop;
     ABar.Parent:= AForm;
@@ -928,7 +1197,12 @@ begin
     if Assigned(FindOverlay(Form)) then
     begin
       FindOverlay(Form).BringToFront;
+      // The dialog is scaled when it is shown, so fit it again
+      FitCard(Form);
       CardResize(Form);
+      // Once more when the texts are wrapped to the new width
+      LateCards.Add(Form);
+      Application.QueueAsyncCall(@LateCardResize, 0);
     end;
     Form.BringToFront;
 {$IF DEFINED(LCLQT5)}
@@ -1181,6 +1455,9 @@ begin
       FTopSpace.Align:= alTop;
       FTopSpace.BevelOuter:= bvNone;
       FTopSpace.Caption:= EmptyStr;
+      // Black like the status bar of the Android applications
+      FTopSpace.Color:= clBlack;
+      FTopSpace.ParentBackground:= False;
       FTopSpace.OnResize:= @KeysResize;
     end;
     FTopSpace.Tag:= MobileTopMargin;
@@ -1412,6 +1689,12 @@ begin
   end;
 
   MobileHookPopupMenus;
+  if not TestCommandQueued then
+  begin
+    TestCommandQueued:= True;
+    if GetEnvironmentVariable('DC_MOBILE_RUN') <> EmptyStr then
+      Application.QueueAsyncCall(@LayoutHelper.RunTestCommand, 0);
+  end;
   LayoutHelper.UpdateTopPanel;
   LayoutHelper.UpdateSideBar;
   UpdateFunctionButtons;
@@ -1419,6 +1702,8 @@ begin
 end;
 
 initialization
+  AutoSizedCards:= TFPList.Create;
+  LateCards:= TFPList.Create;
   LayoutHelper:= TLayoutHelper.Create;
   Screen.AddHandlerFormVisibleChanged(@LayoutHelper.FormVisibleChanged);
   Screen.AddHandlerFormAdded(@LayoutHelper.FormAdded);
@@ -1430,5 +1715,7 @@ finalization
     Screen.RemoveHandlerFormAdded(@LayoutHelper.FormAdded);
   end;
   FreeAndNil(LayoutHelper);
+  FreeAndNil(AutoSizedCards);
+  FreeAndNil(LateCards);
 
 end.
