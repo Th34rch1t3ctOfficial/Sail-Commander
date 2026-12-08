@@ -74,6 +74,7 @@ procedure MobileToggleTheme;
    new menu classes are created, they reset the hook.
 }
 procedure MobileHookPopupMenus;
+
 {en
    Hides the menu bar of a window, Qt keeps it visible otherwise.
 }
@@ -95,7 +96,7 @@ uses
   uTouchFileView, fMain, fOptionsFrame, DateUtils, uFile, uFileView, uFileSource,
   uFileSystemFileSource, uSearchResultFileSource, uFindFiles, uFindThread, uFileSourceProperty
 {$IF DEFINED(LCLQT5)}
-  , WSLCLClasses, QtWSMenus, qtwidgets, qtobjects, qt5
+  , WSLCLClasses, QtWSMenus, qtwidgets, qtobjects, qt5, qtint, QtWSDialogs, InterfaceBase, Dialogs, DCOSUtils, uSysFolders
 {$ENDIF}
   ;
 
@@ -877,12 +878,296 @@ begin
     end;
   end;
 end;
+
+{ Dialogs of Qt }
+
+type
+
+  {en
+     Messages and questions are LCL windows instead of the Qt ones, so they
+     are shown inside the main window and not as a new application window
+  }
+  TMobileWidgetSetHook = class
+    function PromptUser(const DialogCaption, DialogMessage: string; DialogType: LongInt;
+      Buttons: PLongInt; ButtonCount, DefaultIndex, EscapeResult: LongInt): LongInt;
+    function AskUser(const DialogCaption, DialogMessage: string; DialogType: LongInt;
+      Buttons: TDialogButtons; HelpCtx: Longint): LongInt;
+    function MessageBox(hWnd: HWND; lpText, lpCaption: PChar; uType: Cardinal): Integer;
+  end;
+
+  {en
+     Choosing of a file or a folder, a window over the whole screen
+  }
+  TMobilePickerForm = class(TForm)
+  private
+    FList: TMobileList;
+    FTitle: String;
+    FDir: String;
+    FPath: String;
+    FFiles: Boolean;
+    FNames: TStringList;
+    procedure Fill;
+    procedure RowClick(Sender: TObject; AIndex: Integer);
+  public
+    constructor CreatePicker(const ATitle, AStartDir: String; AFiles: Boolean);
+    destructor Destroy; override;
+    function Execute(out APath: String): Boolean;
+  end;
+
+  TMobileWSFileDialog = class(TQtWSFileDialog)
+  published
+    class procedure ShowModal(const ACommonDialog: TCommonDialog); override;
+  end;
+
+const
+  PICK_PARENT = -1;
+  PICK_THIS = -2;
+
+function TMobileWidgetSetHook.PromptUser(const DialogCaption, DialogMessage: string;
+  DialogType: LongInt; Buttons: PLongInt; ButtonCount, DefaultIndex, EscapeResult: LongInt): LongInt;
+begin
+  Result:= DefaultPromptDialog(DialogCaption, DialogMessage, DialogType, Buttons,
+                               ButtonCount, DefaultIndex, EscapeResult, True, 0, 0);
+end;
+
+function TMobileWidgetSetHook.AskUser(const DialogCaption, DialogMessage: string;
+  DialogType: LongInt; Buttons: TDialogButtons; HelpCtx: Longint): LongInt;
+begin
+  Result:= DefaultQuestionDialog(DialogCaption, DialogMessage, DialogType, Buttons, HelpCtx);
+end;
+
+function TMobileWidgetSetHook.MessageBox(hWnd: HWND; lpText, lpCaption: PChar; uType: Cardinal): Integer;
+begin
+  Result:= DefaultMessageBox(lpText, lpCaption, uType);
+end;
+
+{ TMobilePickerForm }
+
+constructor TMobilePickerForm.CreatePicker(const ATitle, AStartDir: String; AFiles: Boolean);
+begin
+  inherited CreateNew(Application);
+  FTitle:= ATitle;
+  if FTitle = EmptyStr then
+  begin
+    if AFiles then FTitle:= rsMobilePickFile else FTitle:= rsMobilePickFolder;
+  end;
+  Caption:= FTitle;
+  FFiles:= AFiles;
+  FNames:= TStringList.Create;
+  FDir:= ExcludeTrailingPathDelimiter(AStartDir);
+  while (FDir <> EmptyStr) and not mbDirectoryExists(FDir) do
+    FDir:= ExtractFileDir(FDir);
+  if FDir = EmptyStr then FDir:= GetHomeDir;
+  FList:= TMobileList.Create(Self);
+  FList.Parent:= Self;
+  FList.Align:= alClient;
+  FList.OnRowClick:= @RowClick;
+  Fill;
+end;
+
+destructor TMobilePickerForm.Destroy;
+begin
+  FNames.Free;
+  inherited Destroy;
+end;
+
+procedure TMobilePickerForm.Fill;
+var
+  I: Integer;
+  ASearch: TSearchRec;
+  ADirs, AFiles: TStringList;
+begin
+  FList.Clear;
+  FNames.Clear;
+  FList.FOffset:= 0;
+  FList.Add(mrkBack, '‹  ' + FTitle);
+  FList.Add(mrkSection, IncludeTrailingPathDelimiter(FDir));
+  if FDir <> EmptyStr then
+    FList.Add(mrkItem, '..', EmptyStr, Pointer(PtrInt(PICK_PARENT)));
+  if not FFiles then
+    FList.Add(mrkItem, '✓  ' + rsMobilePickThisFolder, EmptyStr, Pointer(PtrInt(PICK_THIS)));
+  ADirs:= TStringList.Create;
+  AFiles:= TStringList.Create;
+  try
+    ADirs.Sorted:= True;
+    AFiles.Sorted:= True;
+    if FindFirst(IncludeTrailingPathDelimiter(FDir) + '*', faAnyFile, ASearch) = 0 then
+    try
+      repeat
+        if (ASearch.Name = '.') or (ASearch.Name = '..') then Continue;
+        if (not gShowSystemFiles) and (ASearch.Name[1] = '.') then Continue;
+        if (ASearch.Attr and faDirectory) <> 0 then
+          ADirs.Add(ASearch.Name)
+        else if FFiles then
+          AFiles.Add(ASearch.Name);
+      until FindNext(ASearch) <> 0;
+    finally
+      FindClose(ASearch);
+    end;
+    for I:= 0 to ADirs.Count - 1 do
+    begin
+      FList.Add(mrkItem, ADirs[I] + PathDelim, EmptyStr, Pointer(PtrInt(FNames.Count)));
+      FNames.AddObject(ADirs[I], TObject(PtrInt(1)));
+    end;
+    for I:= 0 to AFiles.Count - 1 do
+    begin
+      FList.Add(mrkItem, AFiles[I], EmptyStr, Pointer(PtrInt(FNames.Count)));
+      FNames.AddObject(AFiles[I], TObject(PtrInt(2)));
+    end;
+  finally
+    ADirs.Free;
+    AFiles.Free;
+  end;
+  FList.Invalidate;
+end;
+
+procedure TMobilePickerForm.RowClick(Sender: TObject; AIndex: Integer);
+var
+  AData: PtrInt;
+begin
+  case FList.FRows[AIndex].Kind of
+    mrkBack:
+      begin
+        ModalResult:= mrCancel;
+        Exit;
+      end;
+    mrkItem: ;
+    else Exit;
+  end;
+  AData:= PtrInt(FList.FRows[AIndex].Data);
+  if AData = PICK_PARENT then
+  begin
+    FDir:= ExtractFileDir(FDir);
+    if FDir = PathDelim then FDir:= EmptyStr;
+    Fill;
+  end
+  else if AData = PICK_THIS then
+  begin
+    FPath:= IncludeTrailingPathDelimiter(FDir);
+    ModalResult:= mrOK;
+  end
+  else if PtrInt(FNames.Objects[AData]) = 1 then
+  begin
+    FDir:= IncludeTrailingPathDelimiter(FDir) + FNames[AData];
+    Fill;
+  end
+  else begin
+    FPath:= IncludeTrailingPathDelimiter(FDir) + FNames[AData];
+    ModalResult:= mrOK;
+  end;
+end;
+
+function TMobilePickerForm.Execute(out APath: String): Boolean;
+begin
+  // The button which opened the choosing still holds the mouse
+  SetCaptureControl(nil);
+  Result:= (ShowModal = mrOK);
+  APath:= FPath;
+end;
+
+{ TMobileWSFileDialog }
+
+class procedure TMobileWSFileDialog.ShowModal(const ACommonDialog: TCommonDialog);
+var
+  APath, AStart: String;
+  APicker: TMobilePickerForm;
+  ADialog: TFileDialog absolute ACommonDialog;
+begin
+  AStart:= ADialog.InitialDir;
+  if AStart = EmptyStr then AStart:= ExtractFileDir(ADialog.FileName);
+  if (ADialog is TSelectDirectoryDialog) and (ADialog.FileName <> EmptyStr) then
+    AStart:= ADialog.FileName;
+  // A folder is chosen for a new file, the file keeps its name
+  APicker:= TMobilePickerForm.CreatePicker(ADialog.Title, AStart,
+              not ((ADialog is TSelectDirectoryDialog) or (ADialog is TSaveDialog)));
+  try
+    if APicker.Execute(APath) then
+    begin
+      if ADialog is TSelectDirectoryDialog then
+        ADialog.FileName:= ExcludeTrailingPathDelimiter(APath)
+      else if ADialog is TSaveDialog then
+        ADialog.FileName:= IncludeTrailingPathDelimiter(APath) + ExtractFileName(ADialog.FileName)
+      else begin
+        ADialog.FileName:= APath;
+        ADialog.Files.Clear;
+        ADialog.Files.Add(APath);
+      end;
+      ADialog.UserChoice:= mrOK;
+    end
+    else
+      ADialog.UserChoice:= mrCancel;
+  finally
+    APicker.Free;
+  end;
+end;
+
+procedure PatchVmt(AClass: TClass; AOld, ANew: Pointer);
+var
+  I: Integer;
+  AVmt: PPointer;
+begin
+  if (AClass = nil) or (AOld = nil) or (ANew = nil) or (AOld = ANew) then Exit;
+  AVmt:= PPointer(Pointer(AClass) + vmtMethodStart);
+  for I:= 0 to 1023 do
+  begin
+    if AVmt[I] = nil then Break;
+    if AVmt[I] = AOld then AVmt[I]:= ANew;
+  end;
+end;
+
+var
+  FileDialogsRegistered: Boolean = False;
+  WidgetSetHooked: Boolean = False;
+  WidgetSetHook: TMobileWidgetSetHook = nil;
+
+procedure HookDialogs;
+var
+  AWidgetSet: TQtWidgetSet;
+  AHook: TMobileWidgetSetHook;
+  AClass: TClass;
+  ANew: Pointer;
+  AOldPrompt, AOldAsk, AOldBox: TMethod;
+begin
+  // Messages and questions
+  if (not WidgetSetHooked) and (WidgetSet is TQtWidgetSet) then
+  begin
+    WidgetSetHooked:= True;
+    AWidgetSet:= TQtWidgetSet(WidgetSet);
+    WidgetSetHook:= TMobileWidgetSetHook.Create;
+    AHook:= WidgetSetHook;
+    AOldPrompt:= TMethod(@AWidgetSet.PromptUser);
+    AOldAsk:= TMethod(@AWidgetSet.AskUser);
+    AOldBox:= TMethod(@AWidgetSet.MessageBox);
+    PatchVmt(AWidgetSet.ClassType, AOldPrompt.Code, TMethod(@AHook.PromptUser).Code);
+    PatchVmt(AWidgetSet.ClassType, AOldAsk.Code, TMethod(@AHook.AskUser).Code);
+    PatchVmt(AWidgetSet.ClassType, AOldBox.Code, TMethod(@AHook.MessageBox).Code);
+  end;
+  // Choosing of files and folders; the classes are registered when the
+  // first dialog is created, so the dialogs are created once before
+  if not FileDialogsRegistered then
+  begin
+    FileDialogsRegistered:= True;
+    TOpenDialog.Create(nil).Free;
+    TSaveDialog.Create(nil).Free;
+    TSelectDirectoryDialog.Create(nil).Free;
+  end;
+  ANew:= TMobileWSFileDialog.MethodAddress('ShowModal');
+  for AClass in [TFileDialog, TOpenDialog, TSaveDialog, TSelectDirectoryDialog] do
+  begin
+    PatchVmt(FindWSRegistered(TComponentClass(AClass)), TQtWSFileDialog.MethodAddress('ShowModal'), ANew);
+    PatchVmt(FindWSRegistered(TComponentClass(AClass)), TQtWSSelectDirectoryDialog.MethodAddress('ShowModal'), ANew);
+  end;
+end;
 {$ENDIF}
 
 procedure MobileHookPopupMenus;
 begin
 {$IF DEFINED(LCLQT5)}
-  if gMobileMode then HookPopupMenus;
+  if gMobileMode then
+  begin
+    HookPopupMenus;
+    HookDialogs;
+  end;
 {$ENDIF}
 end;
 

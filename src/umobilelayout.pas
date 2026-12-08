@@ -182,6 +182,7 @@ type
 var
   AutoSizedCards: TFPList = nil;
   LateCards: TFPList = nil;
+  ButtonGrids: TFPList = nil;
   LayoutHelper: TLayoutHelper = nil;
   TestCommandQueued: Boolean = False;
 
@@ -932,6 +933,40 @@ begin
 end;
 
 {en
+   Buttons of a message in two columns with spaces between them
+}
+procedure LayoutButtonGrid(AControl: TWinControl);
+var
+  I, N, W, H, AGap, AWidth, AHeight: Integer;
+  AButton: TControl;
+begin
+  AGap:= MobilePx(8);
+  H:= 0;
+  for I:= 0 to AControl.ControlCount - 1 do
+    if AControl.Controls[I].Visible then
+    begin
+      W:= 0;
+      AHeight:= 0;
+      AControl.Controls[I].GetPreferredSize(W, AHeight, True, False);
+      H:= Max(H, AHeight);
+    end;
+  H:= Max(H, MobilePx(40));
+  AWidth:= Max(1, (AControl.ClientWidth - AGap * 3) div 2);
+  N:= 0;
+  for I:= 0 to AControl.ControlCount - 1 do
+  begin
+    AButton:= AControl.Controls[I];
+    if not AButton.Visible then Continue;
+    AButton.Anchors:= [akLeft, akTop];
+    AButton.AutoSize:= False;
+    AButton.Constraints.MinWidth:= 0;
+    AButton.Constraints.MaxWidth:= 0;
+    AButton.SetBounds(AGap + (N mod 2) * (AWidth + AGap), AGap + (N div 2) * (H + AGap), AWidth, H);
+    Inc(N);
+  end;
+end;
+
+{en
    Panels with buttons grow with the buttons, which are bigger on a phone
 }
 procedure FitButtonPanels(AControl: TWinControl);
@@ -947,6 +982,15 @@ begin
   end;
   if AHasButtons and (AControl is TCustomPanel) and (AControl.Align <> alClient) then
     AControl.AutoSize:= True;
+  // Buttons in lines: two in a line, so their captions fit, and a space
+  // between the lines, so they do not touch
+  if AHasButtons and (AControl.ChildSizing.Layout = cclLeftToRightThenTopToBottom) then
+  begin
+    // The buttons are placed by LayoutButtonGrid
+    AControl.ChildSizing.Layout:= cclNone;
+    if ButtonGrids.IndexOf(AControl) < 0 then ButtonGrids.Add(AControl);
+    LayoutButtonGrid(AControl);
+  end;
 end;
 
 procedure FitCard(AForm: TCustomForm);
@@ -955,6 +999,30 @@ begin
   FitControls(AForm);
   StackLabels(AForm);
   FitWidths(AForm);
+end;
+
+{en
+   Height of controls which are arranged in lines (buttons of a message)
+}
+function GridHeight(AControl: TWinControl): Integer;
+var
+  I, ACount, ALines, AHeight, W, H: Integer;
+begin
+  ACount:= 0;
+  AHeight:= 0;
+  for I:= 0 to AControl.ControlCount - 1 do
+    if AControl.Controls[I].Visible then
+    begin
+      Inc(ACount);
+      W:= 0;
+      H:= 0;
+      AControl.Controls[I].GetPreferredSize(W, H, True, False);
+      AHeight:= Max(AHeight, Max(H, AControl.Controls[I].Height) +
+                        AControl.Controls[I].BorderSpacing.Around * 2);
+    end;
+  ALines:= (ACount + Max(1, AControl.ChildSizing.ControlsPerLine) - 1) div Max(1, AControl.ChildSizing.ControlsPerLine);
+  Result:= ALines * AHeight + Max(0, ALines - 1) * AControl.ChildSizing.VerticalSpacing +
+           AControl.ChildSizing.TopBottomSpacing * 2;
 end;
 
 {en
@@ -975,7 +1043,10 @@ begin
       // It fills the rest of the dialog, its content decides
       W:= 0;
       H:= 0;
-      if AChild is TWinControl then
+      if (AChild is TWinControl) and
+         (TWinControl(AChild).ChildSizing.Layout <> cclNone) then
+        H:= GridHeight(TWinControl(AChild))
+      else if AChild is TWinControl then
         H:= ContentHeight(TWinControl(AChild))
       else
         AChild.GetPreferredSize(W, H, True, False);
@@ -1012,6 +1083,7 @@ end;
 
 procedure TLayoutHelper.CardResize(Sender: TObject);
 var
+  I: Integer;
   AForm: TCustomForm absolute Sender;
   AHeight, AMaxHeight, APreferredWidth, APreferredHeight: Integer;
 begin
@@ -1021,6 +1093,9 @@ begin
     // Never wider than the phone
     if AForm.Width <> frmMain.ClientWidth - MobilePx(24) then
       AForm.Width:= frmMain.ClientWidth - MobilePx(24);
+    for I:= 0 to ButtonGrids.Count - 1 do
+      if GetParentForm(TControl(ButtonGrids[I]), False) = AForm then
+        LayoutButtonGrid(TWinControl(ButtonGrids[I]));
     // The dialog is narrower than on a desktop, so its content can be higher
     AHeight:= AForm.Height;
     if not AForm.AutoSize then
@@ -1110,7 +1185,8 @@ begin
   if not (IsEmbeddable(AForm) or ((AForm.Parent = frmMain) and Assigned(FindOverlay(AForm)))) then Exit;
 
   // Dialogs are small windows in the middle
-  if (fsModal in AForm.FormState) and not AForm.ClassNameIs('TfrmAbout') then
+  if (fsModal in AForm.FormState) and not AForm.ClassNameIs('TfrmAbout') and
+     not AForm.ClassNameIs('TMobilePickerForm') then
   begin
     ShowAsCard(AForm);
     Exit;
@@ -1191,6 +1267,10 @@ begin
 end;
 
 procedure TLayoutHelper.FormVisibleChanged(Sender: TObject; Form: TCustomForm);
+{$IF DEFINED(LCLQT5)}
+var
+  AWidget: QWidgetH;
+{$ENDIF}
 begin
   if gMobileMode and Assigned(Form) and Form.Visible and (Form.Parent = frmMain) then
   begin
@@ -1206,10 +1286,13 @@ begin
     end;
     Form.BringToFront;
 {$IF DEFINED(LCLQT5)}
-    // A window inside another one does not paint its background by itself,
-    // the main window would be seen through it
     if Form.HandleAllocated then
-      QWidget_setAutoFillBackground(TQtWidget(Form.Handle).Widget, True);
+    begin
+      AWidget:= TQtWidget(Form.Handle).Widget;
+      // A window inside another one does not paint its background by itself,
+      // the main window would be seen through it
+      QWidget_setAutoFillBackground(AWidget, True);
+    end;
 {$ENDIF}
     InvalidateAll(Form);
     Exit;
@@ -1704,6 +1787,7 @@ end;
 initialization
   AutoSizedCards:= TFPList.Create;
   LateCards:= TFPList.Create;
+  ButtonGrids:= TFPList.Create;
   LayoutHelper:= TLayoutHelper.Create;
   Screen.AddHandlerFormVisibleChanged(@LayoutHelper.FormVisibleChanged);
   Screen.AddHandlerFormAdded(@LayoutHelper.FormAdded);
@@ -1717,5 +1801,6 @@ finalization
   FreeAndNil(LayoutHelper);
   FreeAndNil(AutoSizedCards);
   FreeAndNil(LateCards);
+  FreeAndNil(ButtonGrids);
 
 end.

@@ -11635,6 +11635,21 @@ msgstr ""
 msgid "Invert selection"
 msgstr ""
 
+#: ulng.rsmobilepickfolder
+msgctxt "ulng.rsmobilepickfolder"
+msgid "Choose a folder"
+msgstr ""
+
+#: ulng.rsmobilepickfile
+msgctxt "ulng.rsmobilepickfile"
+msgid "Choose a file"
+msgstr ""
+
+#: ulng.rsmobilepickthisfolder
+msgctxt "ulng.rsmobilepickthisfolder"
+msgid "Use this folder"
+msgstr ""
+
 #: ulng.rsmobileoperationstitle
 msgctxt "ulng.rsmobileoperationstitle"
 msgid "File operations"

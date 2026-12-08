@@ -247,6 +247,9 @@ resourcestring
   rsMobileMarkSelect = 'Select';
   rsMobileMarkUnselect = 'Unselect';
   rsMobileMarkInvert = 'Invert selection';
+  rsMobilePickFolder = 'Choose a folder';
+  rsMobilePickFile = 'Choose a file';
+  rsMobilePickThisFolder = 'Use this folder';
   rsMobileOperationsTitle = 'File operations';
   rsMobileOperationsNone = 'No operation is running.';
   rsMobileOperationsPause = 'Pause';

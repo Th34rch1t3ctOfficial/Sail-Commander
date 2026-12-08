@@ -11715,6 +11715,21 @@ msgstr "Upravit"
 msgid "Invert selection"
 msgstr "Invertovat výběr"
 
+#: ulng.rsmobilepickfolder
+msgctxt "ulng.rsmobilepickfolder"
+msgid "Choose a folder"
+msgstr "Vybrat složku"
+
+#: ulng.rsmobilepickfile
+msgctxt "ulng.rsmobilepickfile"
+msgid "Choose a file"
+msgstr "Vybrat soubor"
+
+#: ulng.rsmobilepickthisfolder
+msgctxt "ulng.rsmobilepickthisfolder"
+msgid "Use this folder"
+msgstr "Použít tuto složku"
+
 #: ulng.rsmobileoperationstitle
 msgctxt "ulng.rsmobileoperationstitle"
 msgid "File operations"
