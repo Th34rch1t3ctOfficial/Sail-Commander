@@ -47,9 +47,9 @@ procedure MobileUpdatePanels;
 implementation
 
 uses
-  Controls, ComCtrls, StdCtrls, EditBtn, GroupedEdit, Buttons, Forms, Menus, ExtCtrls, Math, LCLType, LMessages, uGlobs, uMobile, uFilePanelSelect,
+  Controls, ComCtrls, ButtonPanel, StdCtrls, EditBtn, GroupedEdit, Buttons, Forms, Menus, ExtCtrls, Math, LCLType, LMessages, uGlobs, uMobile, uFilePanelSelect,
   uPixMapManager, IntfGraphics, GraphType, FPImage, uTouchFileView,
-  uOperationsManager, uFileSourceOperation, uLng, KASToolBar, KASToolItems, uKASToolItemsExtended, uMobileUI, fMain
+  uOperationsManager, uFileSourceOperation, uLng, KASToolBar, KASToolItems, uKASToolItemsExtended, uMobileUI, uTrash, uShowMsg, fMain
 {$IF DEFINED(LCLQT5)}
   , qtwidgets, qt5
 {$ENDIF}
@@ -100,6 +100,24 @@ type
     procedure MouseUp(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
   end;
 
+  { TMobileUndoBar }
+
+  {en
+     Shown for a while after files were deleted, a tap returns them
+  }
+  TMobileUndoBar = class(TCustomControl)
+  private
+    FItems: TTrashedItems;
+    FTimer: TTimer;
+    procedure TimerTick(Sender: TObject);
+  protected
+    procedure Paint; override;
+    procedure MouseUp(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
+  public
+    constructor Create(AOwner: TComponent); override;
+    procedure ShowItems(const AItems: TTrashedItems);
+  end;
+
   TOperationButton = (obPause, obCancel);
 
   { TMobileOperationsView }
@@ -147,6 +165,7 @@ type
     FToolClip: TPanel;
     FProgress: TMobileProgressStrip;
     FProgressTimer: TTimer;
+    FUndoBar: TMobileUndoBar;
     FOperations: TMobileOperationsDialog;
     FToolOffset, FToolDownX, FToolStartOffset: Integer;
     FToolTracking, FToolDragged: Boolean;
@@ -248,6 +267,81 @@ begin
   inherited MouseUp(Button, Shift, X, Y);
   if (Button = mbLeft) and not Assigned(LayoutHelper.FOperations) then
     LayoutHelper.FOperations:= TMobileOperationsDialog.Create;
+end;
+
+{ TMobileUndoBar }
+
+constructor TMobileUndoBar.Create(AOwner: TComponent);
+begin
+  inherited Create(AOwner);
+  Visible:= False;
+  DoubleBuffered:= True;
+  FTimer:= TTimer.Create(Self);
+  FTimer.Enabled:= False;
+  FTimer.Interval:= 7000;
+  FTimer.OnTimer:= @TimerTick;
+end;
+
+procedure TMobileUndoBar.ShowItems(const AItems: TTrashedItems);
+var
+  M, H: Integer;
+begin
+  FItems:= AItems;
+  M:= MobilePx(8);
+  H:= MobilePx(48);
+  SetBounds(M, frmMain.ClientHeight - MobilePx(KEYS_HEIGHT) - H - M, frmMain.ClientWidth - M * 2, H);
+  Visible:= True;
+  BringToFront;
+  Invalidate;
+  // Count the time again
+  FTimer.Enabled:= False;
+  FTimer.Enabled:= True;
+end;
+
+procedure TMobileUndoBar.TimerTick(Sender: TObject);
+begin
+  FTimer.Enabled:= False;
+  Visible:= False;
+  FItems:= nil;
+end;
+
+procedure TMobileUndoBar.Paint;
+var
+  S: String;
+  Y, M: Integer;
+begin
+  M:= MobilePx(16);
+  Canvas.Font.Assign(Font);
+  Canvas.Brush.Style:= bsSolid;
+  Canvas.Brush.Color:= clBtnFace;
+  Canvas.Pen.Color:= clHighlight;
+  Canvas.Rectangle(ClientRect);
+  Canvas.Brush.Style:= bsClear;
+  Y:= (ClientHeight - Canvas.TextHeight('Wg')) div 2;
+  if Length(FItems) = 1 then
+    S:= rsMobileDeleted
+  else
+    S:= rsMobileDeleted + ' (' + IntToStr(Length(FItems)) + ')';
+  Canvas.Font.Color:= clBtnText;
+  Canvas.TextOut(M, Y, S);
+  Canvas.Font.Color:= clHighlight;
+  Canvas.Font.Style:= [fsBold];
+  Canvas.TextOut(ClientWidth - M - Canvas.TextWidth(rsMobileUndo), Y, rsMobileUndo);
+end;
+
+procedure TMobileUndoBar.MouseUp(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+var
+  ACount, ARestored: Integer;
+begin
+  inherited MouseUp(Button, Shift, X, Y);
+  // Only the right part with the caption
+  if (Button <> mbLeft) or (X < ClientWidth div 2) then Exit;
+  ACount:= Length(FItems);
+  ARestored:= RestoreTrashedItems(FItems);
+  TimerTick(nil);
+  frmMain.FrameLeft.Reload(True);
+  frmMain.FrameRight.Reload(True);
+  if ARestored < ACount then msgWarning(rsMobileUndoFailed);
 end;
 
 { TMobileOperationsView }
@@ -505,6 +599,7 @@ var
   I: Integer;
   AList: TFPList;
   AProgress: Double;
+  ATrashed: TTrashedItems;
 begin
   if not Assigned(FProgress) then Exit;
   AList:= GetOperations;
@@ -517,7 +612,20 @@ begin
     begin
       FProgress.Visible:= (AList.Count > 0);
     end;
-    if AList.Count = 0 then FProgressTimer.Enabled:= False;
+    if AList.Count = 0 then
+    begin
+      FProgressTimer.Enabled:= False;
+      ATrashed:= TakeTrashedItems;
+      if Length(ATrashed) > 0 then
+      begin
+        if not Assigned(FUndoBar) then
+        begin
+          FUndoBar:= TMobileUndoBar.Create(frmMain);
+          FUndoBar.Parent:= frmMain;
+        end;
+        FUndoBar.ShowItems(ATrashed);
+      end;
+    end;
     if FProgress.FProgress <> AProgress then
     begin
       FProgress.FProgress:= AProgress;
@@ -1072,7 +1180,8 @@ begin
       if (AChild is TWinControl) and
          (TWinControl(AChild).ChildSizing.Layout <> cclNone) then
         H:= GridHeight(TWinControl(AChild))
-      else if AChild is TWinControl then
+      // A button or an edit has no content
+      else if (AChild is TWinControl) and (TWinControl(AChild).ControlCount > 0) then
         H:= ContentHeight(TWinControl(AChild))
       else
         AChild.GetPreferredSize(W, H, True, False);
@@ -1083,6 +1192,38 @@ begin
     Result:= Max(Result, ABottom + AChild.BorderSpacing.Bottom + AChild.BorderSpacing.Around);
   end;
   Result:= Result + AControl.ChildSizing.TopBottomSpacing + MobilePx(10);
+end;
+
+{en
+   Standard panels with buttons are never lower than their buttons
+}
+procedure FitStandardButtons(AControl: TWinControl);
+var
+  I, J, W, H, AHeight: Integer;
+  APanel: TWinControl;
+begin
+  for I:= 0 to AControl.ControlCount - 1 do
+  begin
+    if not (AControl.Controls[I] is TWinControl) then Continue;
+    APanel:= TWinControl(AControl.Controls[I]);
+    if not (APanel is TCustomButtonPanel) then
+    begin
+      FitStandardButtons(APanel);
+      Continue;
+    end;
+    AHeight:= 0;
+    for J:= 0 to APanel.ControlCount - 1 do
+      if APanel.Controls[J].Visible and (APanel.Controls[J] is TCustomButton) then
+      begin
+        W:= 0;
+        H:= 0;
+        APanel.Controls[J].GetPreferredSize(W, H, False, False);
+        AHeight:= Max(AHeight, Max(H, APanel.Controls[J].Height) +
+                               APanel.Controls[J].BorderSpacing.Around * 2);
+      end;
+    if AHeight > 0 then
+      APanel.Constraints.MinHeight:= AHeight + MobilePx(8);
+  end;
 end;
 
 {en
@@ -1145,6 +1286,7 @@ begin
     for I:= 0 to ButtonGrids.Count - 1 do
       if GetParentForm(TControl(ButtonGrids[I]), False) = AForm then
         LayoutButtonGrid(TWinControl(ButtonGrids[I]));
+    FitStandardButtons(AForm);
     // The buttons are below the pages
     FitPages(AForm, frmMain.ClientHeight - MobileTopMargin - MobilePx(90));
     // The dialog is narrower than on a desktop, so its content can be higher

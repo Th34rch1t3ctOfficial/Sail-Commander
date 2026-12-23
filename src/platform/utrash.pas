@@ -37,6 +37,28 @@ function mbDeleteToTrash(const FileName: String): Boolean;
 // this funсtion checks trash availability.
 function mbCheckTrash(sPath: String): Boolean;
 
+{$IF DEFINED(UNIX) AND NOT (DEFINED(DARWIN) OR DEFINED(HAIKU))}
+type
+  TTrashedItem = record
+    Original, Data, Info: String;
+  end;
+  TTrashedItems = array of TTrashedItem;
+
+{en
+   Returns what was moved to the trash since the last call
+}
+function TakeTrashedItems: TTrashedItems;
+{en
+   Moves items back from the trash, returns number of the restored ones
+}
+function RestoreTrashedItems(const AItems: TTrashedItems): Integer;
+{en
+   Size of files in the trash of the home directory and of the given mount points
+}
+function GetTrashSize(AMounts: TStrings): Int64;
+procedure EmptyTrash(AMounts: TStrings);
+{$ENDIF}
+
 var
   FileTrashUtf8: function(const FileName: String): Boolean;
 
@@ -69,6 +91,123 @@ type
 var
   CoreLib: TLibHandle;
   FSMoveObjectToTrash: function( const (*var*) source: FSRef; var target: FSRef; options: OptionBits ): OSStatus; stdcall;
+{$ENDIF}
+
+{$IF DEFINED(UNIX) AND NOT (DEFINED(DARWIN) OR DEFINED(HAIKU))}
+var
+  TrashedLock: TRTLCriticalSection;
+  TrashedItems: TTrashedItems;
+
+procedure AddTrashedItem(const AOriginal, AData, AInfo: String);
+begin
+  // It is called by the thread of the operation
+  EnterCriticalSection(TrashedLock);
+  try
+    SetLength(TrashedItems, Length(TrashedItems) + 1);
+    with TrashedItems[High(TrashedItems)] do
+    begin
+      Original:= AOriginal;
+      Data:= AData;
+      Info:= AInfo;
+    end;
+  finally
+    LeaveCriticalSection(TrashedLock);
+  end;
+end;
+
+function TakeTrashedItems: TTrashedItems;
+begin
+  EnterCriticalSection(TrashedLock);
+  try
+    Result:= TrashedItems;
+    TrashedItems:= nil;
+  finally
+    LeaveCriticalSection(TrashedLock);
+  end;
+end;
+
+function RestoreTrashedItems(const AItems: TTrashedItems): Integer;
+var
+  I: Integer;
+begin
+  Result:= 0;
+  // A folder could be deleted after its files
+  for I:= High(AItems) downto Low(AItems) do
+  begin
+    // Never overwrite what was created meanwhile
+    if mbFileSystemEntryExists(AItems[I].Original) then Continue;
+    if fpRename(UTF8ToSys(AItems[I].Data), UTF8ToSys(AItems[I].Original)) >= 0 then
+    begin
+      mbDeleteFile(AItems[I].Info);
+      Inc(Result);
+    end;
+  end;
+end;
+
+{en
+   Goes through a directory, links are not followed
+}
+function WalkTrash(const APath: String; ADelete: Boolean): Int64;
+var
+  AStat: Stat;
+  ASearch: TSearchRec;
+begin
+  Result:= 0;
+  if FindFirst(APath + PathDelim + '*', faAnyFile or faHidden or faSysFile or faSymLink, ASearch) = 0 then
+  try
+    repeat
+      if (ASearch.Name = '.') or (ASearch.Name = '..') then Continue;
+      if fpLStat(APath + PathDelim + ASearch.Name, AStat) < 0 then Continue;
+      if fpS_ISDIR(AStat.st_mode) then
+      begin
+        Result:= Result + WalkTrash(APath + PathDelim + ASearch.Name, ADelete);
+        if ADelete then fpRmDir(APath + PathDelim + ASearch.Name);
+      end
+      else begin
+        Result:= Result + AStat.st_size;
+        if ADelete then fpUnlink(APath + PathDelim + ASearch.Name);
+      end;
+    until FindNext(ASearch) <> 0;
+  finally
+    FindClose(ASearch);
+  end;
+end;
+
+function WalkAllTrash(AMounts: TStrings; ADelete: Boolean): Int64;
+var
+  I: Integer;
+  AUser: String;
+
+  procedure Walk(const ATrash: String);
+  var
+    AStat: Stat;
+  begin
+    // Not a link to somewhere else
+    if (fpLStat(ATrash, AStat) < 0) or not fpS_ISDIR(AStat.st_mode) then Exit;
+    Result:= Result + WalkTrash(ATrash + '/files', ADelete);
+    if ADelete then WalkTrash(ATrash + '/info', True);
+  end;
+
+begin
+  Result:= 0;
+  AUser:= IntToStr(fpGetUID);
+  Walk(IncludeTrailingPathDelimiter(GetUserDataDir) + 'Trash');
+  for I:= 0 to AMounts.Count - 1 do
+  begin
+    Walk(IncludeTrailingPathDelimiter(AMounts[I]) + '.Trash/' + AUser);
+    Walk(IncludeTrailingPathDelimiter(AMounts[I]) + '.Trash-' + AUser);
+  end;
+end;
+
+function GetTrashSize(AMounts: TStrings): Int64;
+begin
+  Result:= WalkAllTrash(AMounts, False);
+end;
+
+procedure EmptyTrash(AMounts: TStrings);
+begin
+  WalkAllTrash(AMounts, True);
+end;
 {$ENDIF}
 
 function mbDeleteToTrash(const FileName: String): Boolean;
@@ -224,7 +363,10 @@ var
     if CreateTrashInfoFile then
     begin
       Result:= (fpRename(UTF8ToSys(FileName), sTrashDataFile) >= 0);
-      if not Result then mbDeleteFile(sTrashInfoFile);
+      if not Result then
+        mbDeleteFile(sTrashInfoFile)
+      else
+        AddTrashedItem(FileName, sTrashDataFile, sTrashInfoFile);
     end;
   end;
 
@@ -352,6 +494,9 @@ end;
 
 initialization
   FileTrashUtf8:= @mbDeleteToTrash;
+{$IF DEFINED(UNIX) AND NOT (DEFINED(DARWIN) OR DEFINED(HAIKU))}
+  InitCriticalSection(TrashedLock);
+{$ENDIF}
 {$IF DEFINED(DARWIN)}
   CoreLib := LoadLibrary('CoreServices.framework/CoreServices');
   if CoreLib <> NilHandle then begin

@@ -11810,6 +11810,76 @@ msgstr ""
 msgid "Pictures"
 msgstr ""
 
+#: ulng.rsmobilesettingsbasics
+msgctxt "ulng.rsmobilesettingsbasics"
+msgid "Basic"
+msgstr ""
+
+#: ulng.rsmobiletrashempty
+msgctxt "ulng.rsmobiletrashempty"
+msgid "Empty the trash"
+msgstr ""
+
+#: ulng.rsmobiletrashask
+msgctxt "ulng.rsmobiletrashask"
+msgid "Delete everything in the trash for good?"
+msgstr ""
+
+#: ulng.rsmobiledeleted
+msgctxt "ulng.rsmobiledeleted"
+msgid "Deleted"
+msgstr ""
+
+#: ulng.rsmobileundo
+msgctxt "ulng.rsmobileundo"
+msgid "Undo"
+msgstr ""
+
+#: ulng.rsmobileundofailed
+msgctxt "ulng.rsmobileundofailed"
+msgid "Some files could not be returned, they are still in the trash."
+msgstr ""
+
+#: ulng.rsmobilebookmarks
+msgctxt "ulng.rsmobilebookmarks"
+msgid "Bookmarks"
+msgstr ""
+
+#: ulng.rsmobilebookmarkadd
+msgctxt "ulng.rsmobilebookmarkadd"
+msgid "Add this folder"
+msgstr ""
+
+#: ulng.rsmobilebookmarkchoose
+msgctxt "ulng.rsmobilebookmarkchoose"
+msgid "Choose a folder"
+msgstr ""
+
+#: ulng.rsmobilebookmarkname
+msgctxt "ulng.rsmobilebookmarkname"
+msgid "Name:"
+msgstr ""
+
+#: ulng.rsmobilebookmarkrename
+msgctxt "ulng.rsmobilebookmarkrename"
+msgid "Rename"
+msgstr ""
+
+#: ulng.rsmobilebookmarkup
+msgctxt "ulng.rsmobilebookmarkup"
+msgid "Move up"
+msgstr ""
+
+#: ulng.rsmobilebookmarkdown
+msgctxt "ulng.rsmobilebookmarkdown"
+msgid "Move down"
+msgstr ""
+
+#: ulng.rsmobilebookmarkdelete
+msgctxt "ulng.rsmobilebookmarkdelete"
+msgid "Remove"
+msgstr ""
+
 #: ulng.rsmobileplacenetwork
 msgctxt "ulng.rsmobileplacenetwork"
 msgid "Servers (FTP, SFTP)"

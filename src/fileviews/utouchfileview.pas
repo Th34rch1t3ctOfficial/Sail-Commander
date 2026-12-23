@@ -226,6 +226,7 @@ type
     destructor Destroy; override;
     function Clone(NewParent: TWinControl): TTouchFileView; override;
     procedure ChangePathToParent(AllowChangingFileSource: Boolean); override;
+    procedure ReloadPlaces;
     {en
        Marks files and/or directories which match the mask.
     }
@@ -247,7 +248,7 @@ uses
   uFileSourceProperty, uFileViewWithGrid, uOrderedFileView, uMobile, uDrive,
   uOSUtils, uSysFolders, uKeyboard, uHotDir, uMasks, uMobileUI, uOSForms, fMain,
   uFileViewWorker, uThumbFileView, uFileSourceUtil, uFileSourceManager,
-  uFileSystemFileSource, uWfxPluginFileSource, uVfsFileSource
+  uFileSystemFileSource, uWfxPluginFileSource, uVfsFileSource, uArchiveFileSource
 {$IF DEFINED(UNIX)}
   , uMimeType
 {$ENDIF}
@@ -495,7 +496,13 @@ begin
     Canvas.TextOut(V.FMargin, V.FMargin div 2, rsMobilePlacesTitle)
   else if V.FileSourcesCount > 0 then
   begin
-    S:= MinimizeFilePath(V.CurrentPath, Canvas, ClientWidth - AWidth - V.FMargin * 4);
+    S:= V.CurrentPath;
+    // Name of the archive or of the plugin
+    if V.FileSource.IsClass(TArchiveFileSource) then
+      S:= ExtractFileName(V.FileSource.CurrentAddress) + S
+    else if V.FileSource.IsClass(TWfxPluginFileSource) then
+      S:= StringReplace(V.FileSource.CurrentAddress, 'wfx://', '', []) + S;
+    S:= MinimizeFilePath(S, Canvas, ClientWidth - AWidth - V.FMargin * 4);
     Canvas.TextOut(V.FMargin, V.FMargin div 2, S);
   end;
 
@@ -1403,6 +1410,13 @@ begin
       PixMapManager.GetThemeIcon('cm_configdirhotlist', gIconsSize), False);
 end;
 
+procedure TTouchFileView.ReloadPlaces;
+begin
+  if not FPlacesMode then Exit;
+  LoadPlaces;
+  FList.Invalidate;
+end;
+
 procedure TTouchFileView.ShowPlaces;
 begin
   if FPlacesMode or IsLoadingFileList then Exit;
@@ -1448,7 +1462,10 @@ begin
 
   case FPlaces[AIndex].Kind of
     pkBookmarks:
-      frmMain.Commands.cm_ConfigDirHotList([]);
+      if TFileSystemFileSource.ClassNameIs(FileSource.ClassName) then
+        MobileShowBookmarks(CurrentPath)
+      else
+        MobileShowBookmarks(EmptyStr);
     pkFolder:
       begin
         APath:= IncludeTrailingPathDelimiter(FPlaces[AIndex].Path);

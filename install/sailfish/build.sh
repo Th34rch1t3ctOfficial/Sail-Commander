@@ -166,6 +166,11 @@ build_doublecmd()
 
   $lazbuild src/doublecmd.lpi --bm=release $DC_ARCH
   strip doublecmd
+  # The program would not start without the path to its Qt binding library
+  if ! readelf -d doublecmd | grep -E 'R(UN)?PATH' | grep -q /usr/lib64/sailcommander; then
+    echo "The library path is missing in the program" >&2
+    exit 1
+  fi
 
   # Plugins without external dependencies, they are optional
   (

@@ -453,6 +453,13 @@ begin
   // Get file mime type
   MimeTypes := GetFileMimeTypes(FileNames[0]);
   if Length(MimeTypes) = 0 then Exit;
+{$IF DEFINED(SAILFISH)}
+  // The system knows which application is the default one, the first one from
+  // the cache can be any. Only the choice of the user has a precedence.
+  if ExecutableInSystemPath('xdg-open') then
+    AddString(MimeAppsPath, IncludeTrailingBackslash(GetUserConfigDir))
+  else
+{$ENDIF}
   SetFindPath(MimeAppsPath);
 
   for MimeType in MimeTypes do

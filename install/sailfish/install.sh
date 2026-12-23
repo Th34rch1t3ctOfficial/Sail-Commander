@@ -22,7 +22,6 @@ install -d "$DC_INSTALL_DIR"
 
 # Program and its data, the same layout as the portable version
 # but the configuration is stored in the user home directory
-install -m 755 doublecmd "$DC_INSTALL_DIR/"
 install -m 644 doublecmd.help pinyin.tbl "$DC_INSTALL_DIR/"
 if [ -f doublecmd.zdli ]; then
   install -m 644 doublecmd.zdli "$DC_INSTALL_DIR/"
@@ -51,10 +50,10 @@ for PLUGIN in wcx/base64/base64.wcx wcx/cpio/cpio.wcx wcx/deb/deb.wcx \
   fi
 done
 
-# Launcher
+# The launcher is directly the program, the home screen would not recognize
+# its window if it was started by a script (see src/platform/usailfishstart.pas)
 install -d "$DC_ROOT/usr/bin"
-sed "s|@APPDIR@|$DC_APP_DIR|g" install/sailfish/sailcommander.sh > "$DC_ROOT/usr/bin/sailcommander"
-chmod 755 "$DC_ROOT/usr/bin/sailcommander"
+install -m 755 doublecmd "$DC_ROOT/usr/bin/sailcommander"
 
 # Desktop entry and icons
 install -d "$DC_ROOT/usr/share/applications"

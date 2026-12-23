@@ -528,7 +528,12 @@ begin
   {$IF NOT DEFINED(HAIKU)}
     if (DesktopEnv = DE_KDE) and (HasKdeOpen = True) then
       Result:= KioOpen(sCmdLine) // Under KDE use "kioclient" to open files
-    else if HasGio and (DesktopEnv <> DE_XFCE) then
+    else if HasGio and (DesktopEnv <> DE_XFCE)
+{$IF DEFINED(SAILFISH)}
+            // GIO does not know the default applications of Sailfish OS
+            and not ExecutableInSystemPath('xdg-open')
+{$ENDIF}
+            then
       Result:= GioOpen(sCmdLine) // Under GNOME, Unity and LXDE use "GIO" to open files
     else
   {$ENDIF}

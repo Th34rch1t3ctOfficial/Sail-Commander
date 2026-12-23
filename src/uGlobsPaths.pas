@@ -24,7 +24,11 @@ procedure UpdateEnvironmentVariable;
 implementation
 
 uses
-  SysUtils, LazFileUtils, uDebug, DCOSUtils, DCStrUtils, uSysFolders;
+  SysUtils, LazFileUtils, uDebug, DCOSUtils, DCStrUtils, uSysFolders
+{$IF DEFINED(LINUX)}
+  , uSailfishStart
+{$ENDIF}
+  ;
 
 var
   gpExeFile: String;
@@ -88,6 +92,9 @@ begin
   OnGetApplicationName := @GetAppName;
   gpExeFile := TryReadAllLinks(gpExeFile);
   gpExePath := ExtractFilePath(gpExeFile);
+{$IF DEFINED(LINUX)}
+  if Length(SailfishDataDir) > 0 then gpExePath := SailfishDataDir;
+{$ENDIF}
   gpGlobalCfgDir := gpExePath + 'settings' + DirectorySeparator;
 end;
 

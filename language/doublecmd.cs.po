@@ -11890,6 +11890,76 @@ msgstr "Hudba"
 msgid "Pictures"
 msgstr "Fotografie"
 
+#: ulng.rsmobilesettingsbasics
+msgctxt "ulng.rsmobilesettingsbasics"
+msgid "Basic"
+msgstr "Základní"
+
+#: ulng.rsmobiletrashempty
+msgctxt "ulng.rsmobiletrashempty"
+msgid "Empty the trash"
+msgstr "Vysypat koš"
+
+#: ulng.rsmobiletrashask
+msgctxt "ulng.rsmobiletrashask"
+msgid "Delete everything in the trash for good?"
+msgstr "Smazat natrvalo vše, co je v koši?"
+
+#: ulng.rsmobiledeleted
+msgctxt "ulng.rsmobiledeleted"
+msgid "Deleted"
+msgstr "Smazáno"
+
+#: ulng.rsmobileundo
+msgctxt "ulng.rsmobileundo"
+msgid "Undo"
+msgstr "Vrátit"
+
+#: ulng.rsmobileundofailed
+msgctxt "ulng.rsmobileundofailed"
+msgid "Some files could not be returned, they are still in the trash."
+msgstr "Některé soubory se nepodařilo vrátit, zůstaly v koši."
+
+#: ulng.rsmobilebookmarks
+msgctxt "ulng.rsmobilebookmarks"
+msgid "Bookmarks"
+msgstr "Záložky"
+
+#: ulng.rsmobilebookmarkadd
+msgctxt "ulng.rsmobilebookmarkadd"
+msgid "Add this folder"
+msgstr "Přidat tuto složku"
+
+#: ulng.rsmobilebookmarkchoose
+msgctxt "ulng.rsmobilebookmarkchoose"
+msgid "Choose a folder"
+msgstr "Vybrat složku"
+
+#: ulng.rsmobilebookmarkname
+msgctxt "ulng.rsmobilebookmarkname"
+msgid "Name:"
+msgstr "Název:"
+
+#: ulng.rsmobilebookmarkrename
+msgctxt "ulng.rsmobilebookmarkrename"
+msgid "Rename"
+msgstr "Přejmenovat"
+
+#: ulng.rsmobilebookmarkup
+msgctxt "ulng.rsmobilebookmarkup"
+msgid "Move up"
+msgstr "Posunout nahoru"
+
+#: ulng.rsmobilebookmarkdown
+msgctxt "ulng.rsmobilebookmarkdown"
+msgid "Move down"
+msgstr "Posunout dolů"
+
+#: ulng.rsmobilebookmarkdelete
+msgctxt "ulng.rsmobilebookmarkdelete"
+msgid "Remove"
+msgstr "Odebrat"
+
 #: ulng.rsmobileplacenetwork
 msgctxt "ulng.rsmobileplacenetwork"
 msgid "Servers (FTP, SFTP)"

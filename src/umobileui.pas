@@ -57,6 +57,10 @@ function BlendColor(AColor, BColor: TColor; APercent: Integer): TColor;
 }
 procedure MobileShowSettings;
 {en
+   Shows list of the bookmarks, APath is the folder which can be added
+}
+procedure MobileShowBookmarks(const APath: String);
+{en
    Shows the mark/unmark files dialog.
 }
 procedure MobileShowMarkDialog;
@@ -94,6 +98,7 @@ uses
   SynEditWrappedView, SynEditMouseCmds, uPixMapManager,
   Math, GraphType, IntfGraphics, FPImage, LazUTF8, Process, uGlobsPaths, uGlobs, uLng, uMobile, uEarlyConfig,
   uShowMsg, uTouchFileView, fMain, fOptionsFrame, DateUtils, uFile, uFileView, uFileSource,
+  uHotDir, uTrash, uDCUtils, uTypes,
   uFileSystemFileSource, uSearchResultFileSource, uFindFiles, uFindThread, uFileSourceProperty
 {$IF DEFINED(LCLQT5)}
   , WSLCLClasses, QtWSMenus, qtwidgets, qtobjects, qt5, qtint, QtWSDialogs, InterfaceBase, Dialogs, DCOSUtils, uSysFolders
@@ -195,7 +200,7 @@ type
   end;
 
   TSettingAction = (saAbout, saHelp, saLanguage, saDateTime, saHidden, saIgnore,
-                    saFontSize, saLog, saAdvanced);
+                    saFontSize, saLog, saAdvanced, saTrash);
 
   TSettingsPage = (spMain, spLanguage, spDateTime, spFontSize, spIgnore, spAdvanced);
 
@@ -225,6 +230,30 @@ type
     procedure Close(Data: PtrInt);
   public
     constructor Create;
+    destructor Destroy; override;
+  end;
+
+  { TMobileFindDialog }
+
+  {en
+     List of the bookmarks (directory hotlist)
+  }
+  TMobileBookmarks = class
+  private
+    FOverlay: TMobileOverlay;
+    FList: TMobileList;
+    FPath: String;
+    FMenu: TPopupMenu;
+    FIndex: Integer;
+    function Neighbour(AIndex, ADelta: Integer): Integer;
+    procedure Fill;
+    procedure Changed;
+    procedure AddFolder(const AFolder: String);
+    procedure RowClick(Sender: TObject; AIndex: Integer);
+    procedure MenuClick(Sender: TObject);
+    procedure Close(Data: PtrInt);
+  public
+    constructor Create(const APath: String);
     destructor Destroy; override;
   end;
 
@@ -272,6 +301,7 @@ type
 var
   MainMenu: TPopupMenu = nil;
   Settings: TMobileSettings = nil;
+  Bookmarks: TMobileBookmarks = nil;
   MarkDialog: TMobileMarkDialog = nil;
   FindDialog: TMobileFindDialog = nil;
 
@@ -444,6 +474,8 @@ function TMobileList.RowTop(AIndex: Integer): Integer;
 var
   I: Integer;
 begin
+  // The title stays on the top
+  if (AIndex = 0) and (FRows[0].Kind = mrkBack) then Exit(0);
   Result:= -FOffset;
   for I:= 0 to AIndex - 1 do Inc(Result, RowHeight(I));
 end;
@@ -452,6 +484,7 @@ function TMobileList.RowAt(Y: Integer): Integer;
 var
   I, ATop: Integer;
 begin
+  if (Length(FRows) > 0) and (FRows[0].Kind = mrkBack) and (Y >= 0) and (Y < RowHeight(0)) then Exit(0);
   ATop:= -FOffset;
   for I:= 0 to High(FRows) do
   begin
@@ -495,7 +528,7 @@ end;
 procedure TMobileList.Paint;
 var
   R: TRect;
-  I, ATop, AHeight, AMargin, ABox: Integer;
+  I, N, ATop, AHeight, AMargin, ABox, ALine: Integer;
   ABack, AText, AAccent, ADim: TColor;
 begin
   if FCard then
@@ -516,14 +549,18 @@ begin
   Canvas.FillRect(ClientRect);
   Canvas.Font.Assign(Font);
 
-  ATop:= -FOffset;
-  for I:= 0 to High(FRows) do
+  ALine:= Canvas.TextHeight('Wg');
+  // The first row can be a title over the other rows, so it is the last one
+  for N:= 1 to Length(FRows) do
   begin
+    I:= N mod Length(FRows);
+    ATop:= RowTop(I);
     AHeight:= RowHeight(I);
     if (ATop + AHeight > 0) and (ATop < ClientHeight) then
     with FRows[I] do
     begin
       R:= Classes.Rect(0, ATop, ClientWidth, ATop + AHeight);
+      if Kind = mrkBack then Canvas.FillRect(R);
       if (I = FPressed) and not (Kind in [mrkSection, mrkSeparator]) then
       begin
         Canvas.Brush.Color:= BlendColor(ABack, AText, 15);
@@ -557,7 +594,7 @@ begin
             else begin
               Canvas.TextOut(AMargin, R.Top + MobilePx(8), Title);
               Canvas.Font.Color:= ADim;
-              Canvas.Font.Size:= Max(6, (Font.Size * 4) div 5);
+              Canvas.Font.Height:= -Max(8, (ALine * 2) div 3);
               Canvas.TextOut(AMargin, R.Bottom - Canvas.TextHeight('Wg') - MobilePx(8),
                              FitText(Subtitle, Canvas, R.Right - AMargin * 3 - MobilePx(24)));
               Canvas.Font.Assign(Font);
@@ -605,7 +642,6 @@ begin
       end;
       Canvas.Brush.Style:= bsSolid;
     end;
-    Inc(ATop, AHeight);
   end;
 
   if FCard then
@@ -1343,6 +1379,21 @@ begin
   end;
 end;
 
+{en
+   Mount points which can have their own trash
+}
+function TrashMounts: TStringList;
+var
+  I: Integer;
+begin
+  Result:= TStringList.Create;
+  if Assigned(frmMain.Drives) then
+    for I:= 0 to frmMain.Drives.Count - 1 do
+      if frmMain.Drives[I]^.IsMounted and (frmMain.Drives[I]^.Path <> PathDelim) and
+         (Length(frmMain.Drives[I]^.Path) > 0) then
+        Result.Add(frmMain.Drives[I]^.Path);
+end;
+
 procedure TMobileSettings.FillMain;
 
   procedure AddItem(const ATitle, ASubtitle: String; AAction: TSettingAction);
@@ -1358,6 +1409,8 @@ procedure TMobileSettings.FillMain;
     FList.FRows[AIndex].Checked:= AChecked;
   end;
 
+var
+  AMounts: TStringList;
 begin
   FList.Add(mrkBack, '‹  ' + rsMobileSettings);
   FList.Add(mrkSection, rsMobileSettingsAbout);
@@ -1372,6 +1425,12 @@ begin
   AddItem(rsMobileSettingsIgnore, rsMobileSettingsIgnoreHint, saIgnore);
   AddItem(rsMobileSettingsFontSize, IntToStr(gFonts[dcfMain].Size), saFontSize);
   AddCheck(rsMobileSettingsLog, rsMobileSettingsLogHint, saLog, gLogFile);
+  AMounts:= TrashMounts;
+  try
+    AddItem(rsMobileTrashEmpty, cnvFormatFileSize(GetTrashSize(AMounts), uoscHeader), saTrash);
+  finally
+    AMounts.Free;
+  end;
   FList.Add(mrkSection, rsMobileSettingsMore);
   AddItem(rsMobileSettingsAllOptions, rsMobileSettingsAllOptionsHint, saAdvanced);
 end;
@@ -1445,6 +1504,7 @@ procedure TMobileSettings.FillAdvanced;
   procedure AddEditors(AList: TOptionsEditorClassList; const APrefix: String);
   var
     I: Integer;
+    ATitle: String;
     ARec: TOptionsEditorRec;
   begin
     for I:= 0 to AList.Count - 1 do
@@ -1452,8 +1512,12 @@ procedure TMobileSettings.FillAdvanced;
       ARec:= AList[I];
       if ARec.HasChildren and (APrefix = EmptyStr) then
         FList.Add(mrkSection, ARec.EditorClass.GetTitle);
-      FList.Add(mrkItem, APrefix + ARec.EditorClass.GetTitle, EmptyStr,
-                Pointer(PtrInt(FValues.Count)));
+      // The section has the same name as its first page
+      if ARec.HasChildren and (APrefix = EmptyStr) then
+        ATitle:= rsMobileSettingsBasics
+      else
+        ATitle:= APrefix + ARec.EditorClass.GetTitle;
+      FList.Add(mrkItem, ATitle, EmptyStr, Pointer(PtrInt(FValues.Count)));
       FValues.Add(ARec.EditorClass.ClassName);
       if ARec.HasChildren then
         AddEditors(ARec.Children, APrefix + '    ');
@@ -1522,6 +1586,8 @@ begin
 end;
 
 procedure TMobileSettings.RowClick(Sender: TObject; AIndex: Integer);
+var
+  AMounts: TStringList;
 begin
   if FList.FRows[AIndex].Kind = mrkBack then
   begin
@@ -1558,6 +1624,17 @@ begin
         SaveGlobs;
         Fill;
       end;
+    saTrash:
+      if msgYesNo(rsMobileTrashAsk) then
+      begin
+        AMounts:= TrashMounts;
+        try
+          EmptyTrash(AMounts);
+        finally
+          AMounts.Free;
+        end;
+        Fill;
+      end;
     saAdvanced: ShowPage(spAdvanced);
   end;
 end;
@@ -1566,6 +1643,183 @@ procedure MobileShowSettings;
 begin
   if Assigned(Settings) then Exit;
   Settings:= TMobileSettings.Create;
+end;
+
+{ TMobileBookmarks }
+
+const
+  BOOKMARK_ADD = -1;
+  BOOKMARK_CHOOSE = -2;
+
+constructor TMobileBookmarks.Create(const APath: String);
+
+  procedure AddItem(const ACaption: String; ATag: Integer);
+  var
+    AItem: TMenuItem;
+  begin
+    AItem:= TMenuItem.Create(FMenu);
+    AItem.Caption:= ACaption;
+    AItem.Tag:= ATag;
+    AItem.OnClick:= @MenuClick;
+    FMenu.Items.Add(AItem);
+  end;
+
+var
+  ASpace: TPanel;
+begin
+  FPath:= APath;
+  FOverlay:= TMobileOverlay.CreateFor(frmMain, False);
+  // Space for the display cutout
+  ASpace:= TPanel.Create(FOverlay);
+  ASpace.BevelOuter:= bvNone;
+  ASpace.Color:= clBlack;
+  ASpace.ParentBackground:= False;
+  ASpace.Height:= MobileTopMargin;
+  ASpace.Align:= alTop;
+  ASpace.Visible:= MobileTopMargin > 0;
+  ASpace.Parent:= FOverlay;
+  FList:= TMobileList.Create(FOverlay);
+  FList.Parent:= FOverlay;
+  FList.Align:= alClient;
+  FList.OnRowClick:= @RowClick;
+  FMenu:= TPopupMenu.Create(FOverlay);
+  AddItem(rsMobileBookmarkRename, 1);
+  AddItem(rsMobileBookmarkUp, 2);
+  AddItem(rsMobileBookmarkDown, 3);
+  AddItem(rsMobileBookmarkDelete, 4);
+  Fill;
+  FOverlay.Show;
+  FOverlay.BringToFront;
+end;
+
+destructor TMobileBookmarks.Destroy;
+begin
+  FOverlay.Free;
+  inherited Destroy;
+end;
+
+procedure TMobileBookmarks.Fill;
+var
+  I, AOffset: Integer;
+begin
+  AOffset:= FList.FOffset;
+  FList.Clear;
+  FList.Add(mrkBack, '‹  ' + rsMobileBookmarks);
+  if Length(FPath) > 0 then
+    FList.Add(mrkItem, '+  ' + rsMobileBookmarkAdd, FPath, Pointer(PtrInt(BOOKMARK_ADD)));
+  FList.Add(mrkItem, '+  ' + rsMobileBookmarkChoose, EmptyStr, Pointer(PtrInt(BOOKMARK_CHOOSE)));
+  FList.Add(mrkSection, rsMobileBookmarks);
+  // Submenus and separators, which can be made on a desktop, are left alone
+  for I:= 0 to gDirectoryHotlist.Count - 1 do
+    with gDirectoryHotlist.HotDir[I] do
+      if Dispatcher = hd_CHANGEPATH then
+        FList.Add(mrkItem, HotDirName, HotDirPath, Pointer(PtrInt(I)));
+  FList.SetOffset(AOffset);
+end;
+
+procedure TMobileBookmarks.Changed;
+begin
+  SaveGlobs;
+  Fill;
+  if frmMain.FrameLeft is TTouchFileView then TTouchFileView(frmMain.FrameLeft).ReloadPlaces;
+  if frmMain.FrameRight is TTouchFileView then TTouchFileView(frmMain.FrameRight).ReloadPlaces;
+end;
+
+procedure TMobileBookmarks.AddFolder(const AFolder: String);
+var
+  ADir: THotDir;
+  AName: String;
+begin
+  AName:= ExtractFileName(ExcludeTrailingPathDelimiter(AFolder));
+  if AName = EmptyStr then AName:= AFolder;
+  if not ShowInputQuery(rsMobileBookmarks, rsMobileBookmarkName, AName) then Exit;
+  if Trim(AName) = EmptyStr then Exit;
+  ADir:= THotDir.Create;
+  ADir.Dispatcher:= hd_CHANGEPATH;
+  ADir.HotDirName:= Trim(AName);
+  ADir.HotDirPath:= AFolder;
+  gDirectoryHotlist.Add(ADir);
+  Changed;
+end;
+
+function TMobileBookmarks.Neighbour(AIndex, ADelta: Integer): Integer;
+begin
+  Result:= AIndex + ADelta;
+  while (Result >= 0) and (Result < gDirectoryHotlist.Count) do
+  begin
+    // Do not move it out of its submenu
+    if gDirectoryHotlist.HotDir[Result].Dispatcher in [hd_STARTMENU, hd_ENDMENU] then Exit(-1);
+    if gDirectoryHotlist.HotDir[Result].Dispatcher = hd_CHANGEPATH then Exit;
+    Inc(Result, ADelta);
+  end;
+  Result:= -1;
+end;
+
+procedure TMobileBookmarks.RowClick(Sender: TObject; AIndex: Integer);
+var
+  AFolder: String;
+  APoint: TPoint;
+begin
+  if FList.FRows[AIndex].Kind = mrkBack then
+  begin
+    Application.QueueAsyncCall(@Close, 0);
+    Exit;
+  end;
+  FIndex:= PtrInt(FList.FRows[AIndex].Data);
+  case FIndex of
+    BOOKMARK_ADD: AddFolder(FPath);
+    BOOKMARK_CHOOSE:
+      begin
+        AFolder:= GetHomeDir;
+        if SelectDirectory(rsMobileBookmarkChoose, AFolder, AFolder) then AddFolder(AFolder);
+      end;
+    else begin
+      FMenu.Items[1].Enabled:= Neighbour(FIndex, -1) >= 0;
+      FMenu.Items[2].Enabled:= Neighbour(FIndex, 1) >= 0;
+      APoint:= FList.ClientToScreen(Classes.Point(MobilePx(48), FList.RowTop(AIndex) + FList.RowHeight(AIndex)));
+      MobileHookPopupMenus;
+      FMenu.PopUp(APoint.X, APoint.Y);
+    end;
+  end;
+end;
+
+procedure TMobileBookmarks.MenuClick(Sender: TObject);
+var
+  AName: String;
+  AOther: Integer;
+begin
+  if (FIndex < 0) or (FIndex >= gDirectoryHotlist.Count) then Exit;
+  case TMenuItem(Sender).Tag of
+    1: begin
+         AName:= gDirectoryHotlist.HotDir[FIndex].HotDirName;
+         if not ShowInputQuery(rsMobileBookmarks, rsMobileBookmarkName, AName) then Exit;
+         if Trim(AName) = EmptyStr then Exit;
+         gDirectoryHotlist.HotDir[FIndex].HotDirName:= Trim(AName);
+       end;
+    2, 3:
+       begin
+         if TMenuItem(Sender).Tag = 2 then
+           AOther:= Neighbour(FIndex, -1)
+         else
+           AOther:= Neighbour(FIndex, 1);
+         if AOther < 0 then Exit;
+         gDirectoryHotlist.Exchange(FIndex, AOther);
+       end;
+    4: gDirectoryHotlist.DeleteHotDir(FIndex);
+  end;
+  Changed;
+end;
+
+procedure TMobileBookmarks.Close(Data: PtrInt);
+begin
+  if Bookmarks = Self then Bookmarks:= nil;
+  Free;
+end;
+
+procedure MobileShowBookmarks(const APath: String);
+begin
+  if Assigned(Bookmarks) then Exit;
+  Bookmarks:= TMobileBookmarks.Create(APath);
 end;
 
 { TMobileMarkDialog }

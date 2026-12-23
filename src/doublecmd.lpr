@@ -37,6 +37,9 @@ uses
   uQtWorkaround,
   {$ENDIF}
   {$ENDIF}
+  {$IFDEF LINUX}
+  uSailfishStart,
+  {$ENDIF}
   uSystem,
   uMobile,
   Interfaces,
