@@ -11960,6 +11960,41 @@ msgctxt "ulng.rsmobilebookmarkdelete"
 msgid "Remove"
 msgstr "Odebrat"
 
+#: ulng.rsmobilesortname
+msgctxt "ulng.rsmobilesortname"
+msgid "Name A → Z"
+msgstr "Název A → Z"
+
+#: ulng.rsmobilesortnamedesc
+msgctxt "ulng.rsmobilesortnamedesc"
+msgid "Name Z → A"
+msgstr "Název Z → A"
+
+#: ulng.rsmobilesortnewest
+msgctxt "ulng.rsmobilesortnewest"
+msgid "Newest first"
+msgstr "Od nejnovějších"
+
+#: ulng.rsmobilesortoldest
+msgctxt "ulng.rsmobilesortoldest"
+msgid "Oldest first"
+msgstr "Od nejstarších"
+
+#: ulng.rsmobilesortbiggest
+msgctxt "ulng.rsmobilesortbiggest"
+msgid "Biggest first"
+msgstr "Od největších"
+
+#: ulng.rsmobilesortsmallest
+msgctxt "ulng.rsmobilesortsmallest"
+msgid "Smallest first"
+msgstr "Od nejmenších"
+
+#: ulng.rsmobilesorttype
+msgctxt "ulng.rsmobilesorttype"
+msgid "Type"
+msgstr "Podle typu"
+
 #: ulng.rsmobileplacenetwork
 msgctxt "ulng.rsmobileplacenetwork"
 msgid "Servers (FTP, SFTP)"

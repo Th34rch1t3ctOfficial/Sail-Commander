@@ -49,7 +49,7 @@ implementation
 uses
   Controls, ComCtrls, ButtonPanel, StdCtrls, EditBtn, GroupedEdit, Buttons, Forms, Menus, ExtCtrls, Math, LCLType, LMessages, uGlobs, uMobile, uFilePanelSelect,
   uPixMapManager, IntfGraphics, GraphType, FPImage, uTouchFileView,
-  uOperationsManager, uFileSourceOperation, uLng, KASToolBar, KASToolItems, uKASToolItemsExtended, uMobileUI, uTrash, uShowMsg, fMain
+  uOperationsManager, uFileSourceOperation, uFileSorting, uFileFunctions, uLng, KASToolBar, KASToolItems, uKASToolItemsExtended, uMobileUI, uTrash, uShowMsg, fMain
 {$IF DEFINED(LCLQT5)}
   , qtwidgets, qt5
 {$ENDIF}
@@ -162,6 +162,8 @@ type
     FTopSpace: TPanel;
     FTopPanel: TPanel;
     FMenuButton: TSpeedButton;
+    FSortButton: TSpeedButton;
+    FSortMenu: TPopupMenu;
     FToolClip: TPanel;
     FProgress: TMobileProgressStrip;
     FProgressTimer: TTimer;
@@ -176,6 +178,8 @@ type
     procedure MenuButtonClick(Sender: TObject);
     procedure ToolClipResize(Sender: TObject);
     procedure UpdateToolBarBounds;
+    procedure SortButtonClick(Sender: TObject);
+    procedure SortMenuClick(Sender: TObject);
     procedure UserInput(Sender: TObject; Msg: Cardinal);
     procedure MarkButtonClick(Sender: TObject);
     procedure ViewButtonClick(Sender: TObject);
@@ -1545,6 +1549,8 @@ begin
   begin
     FMenuButton.Width:= gToolBarButtonSize;
     FMenuButton.Height:= gToolBarButtonSize;
+    FSortButton.Width:= gToolBarButtonSize;
+    FSortButton.Height:= gToolBarButtonSize;
   end;
 end;
 
@@ -1599,6 +1605,88 @@ begin
   // One button switches between the list and the big pictures
   if frmMain.ActiveFrame is TTouchFileView then
     with TTouchFileView(frmMain.ActiveFrame) do GridMode:= not GridMode;
+end;
+
+type
+  TSortChoice = record
+    SortFunction: TFileFunction;
+    Direction: TSortDirection;
+  end;
+
+const
+  SORT_CHOICES: array[0..6] of TSortChoice = (
+    (SortFunction: fsfName; Direction: sdAscending),
+    (SortFunction: fsfName; Direction: sdDescending),
+    (SortFunction: fsfModificationTime; Direction: sdDescending),
+    (SortFunction: fsfModificationTime; Direction: sdAscending),
+    (SortFunction: fsfSize; Direction: sdDescending),
+    (SortFunction: fsfSize; Direction: sdAscending),
+    (SortFunction: fsfExtension; Direction: sdAscending));
+
+procedure TLayoutHelper.SortButtonClick(Sender: TObject);
+
+  procedure AddItem(const ACaption: String);
+  var
+    AItem: TMenuItem;
+  begin
+    AItem:= TMenuItem.Create(FSortMenu);
+    AItem.Caption:= ACaption;
+    AItem.Tag:= FSortMenu.Items.Count;
+    AItem.OnClick:= @SortMenuClick;
+    FSortMenu.Items.Add(AItem);
+  end;
+
+var
+  I: Integer;
+  APoint: TPoint;
+  ASorting: TFileSortings;
+begin
+  if not Assigned(FSortMenu) then
+  begin
+    FSortMenu:= TPopupMenu.Create(FTopPanel);
+    AddItem(rsMobileSortName);
+    AddItem(rsMobileSortNameDesc);
+    AddItem(rsMobileSortNewest);
+    AddItem(rsMobileSortOldest);
+    AddItem(rsMobileSortBiggest);
+    AddItem(rsMobileSortSmallest);
+    AddItem(rsMobileSortType);
+  end;
+  // Mark the current one
+  ASorting:= frmMain.ActiveFrame.Sorting;
+  for I:= 0 to High(SORT_CHOICES) do
+    FSortMenu.Items[I].Checked:=
+      (Length(ASorting) > 0) and (Length(ASorting[0].SortFunctions) > 0) and
+      (ASorting[0].SortDirection = SORT_CHOICES[I].Direction) and
+      ((ASorting[0].SortFunctions[0] = SORT_CHOICES[I].SortFunction) or
+       ((ASorting[0].SortFunctions[0] = fsfNameNoExtension) and
+        (SORT_CHOICES[I].SortFunction = fsfName)));
+  APoint:= FSortButton.ClientToScreen(Classes.Point(FSortButton.Width, FSortButton.Height));
+  MobileHookPopupMenus;
+  FSortMenu.PopUp(APoint.X, APoint.Y);
+end;
+
+procedure TLayoutHelper.SortMenuClick(Sender: TObject);
+var
+  AFunctions: TFileFunctions = nil;
+  ASorting: TFileSortings = nil;
+begin
+  with SORT_CHOICES[TMenuItem(Sender).Tag] do
+  begin
+    AddSortFunction(AFunctions, SortFunction);
+    AddSorting(ASorting, AFunctions, Direction);
+    // The same dates, sizes and types are sorted by the name
+    if SortFunction <> fsfName then
+    begin
+      AFunctions:= nil;
+      AddSortFunction(AFunctions, fsfName);
+      AddSorting(ASorting, AFunctions, sdAscending);
+    end;
+  end;
+  // One choice for both panels, it is kept for the next start
+  frmMain.FrameLeft.Sorting:= ASorting;
+  frmMain.FrameRight.Sorting:= ASorting;
+  frmMain.ConfigSaveSettings(False);
 end;
 
 procedure UpdateToolBarButtons;
@@ -1766,6 +1854,16 @@ begin
       FMenuButton.AnchorSideRight.Control:= FTopPanel;
       FMenuButton.AnchorSideRight.Side:= asrRight;
 
+      // Sorting, always seen next to the three dots
+      FSortButton:= TSpeedButton.Create(FTopPanel);
+      FSortButton.Parent:= FTopPanel;
+      FSortButton.Flat:= True;
+      FSortButton.OnClick:= @SortButtonClick;
+      FSortButton.Anchors:= [akTop, akRight];
+      FSortButton.AnchorSideTop.Control:= FTopPanel;
+      FSortButton.AnchorSideRight.Control:= FMenuButton;
+      FSortButton.AnchorSideRight.Side:= asrLeft;
+
       // The tool bar is one row, wider than the screen, it is moved by a finger
       FToolClip:= TPanel.Create(FTopPanel);
       FToolClip.Parent:= FTopPanel;
@@ -1774,7 +1872,7 @@ begin
       FToolClip.Anchors:= [akTop, akLeft, akRight];
       FToolClip.AnchorSideTop.Control:= FTopPanel;
       FToolClip.AnchorSideLeft.Control:= FTopPanel;
-      FToolClip.AnchorSideRight.Control:= FMenuButton;
+      FToolClip.AnchorSideRight.Control:= FSortButton;
       FToolClip.AnchorSideRight.Side:= asrLeft;
       FToolClip.OnResize:= @ToolClipResize;
 
@@ -1811,6 +1909,16 @@ begin
     end;
     FMenuButton.Width:= gToolBarButtonSize;
     FMenuButton.Height:= gToolBarButtonSize;
+
+    ABitmap:= PixMapManager.GetThemeIcon('cm_setsortmode', gToolBarIconSize);
+    if Assigned(ABitmap) then
+    try
+      FSortButton.Glyph.Assign(ABitmap);
+    finally
+      ABitmap.Free;
+    end;
+    FSortButton.Width:= gToolBarButtonSize;
+    FSortButton.Height:= gToolBarButtonSize;
 
     UpdateToolBarButtons;
     MainToolBar.Visible:= True;

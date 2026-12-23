@@ -226,6 +226,13 @@ resourcestring
   rsMobileBookmarkUp = 'Move up';
   rsMobileBookmarkDown = 'Move down';
   rsMobileBookmarkDelete = 'Remove';
+  rsMobileSortName = 'Name A → Z';
+  rsMobileSortNameDesc = 'Name Z → A';
+  rsMobileSortNewest = 'Newest first';
+  rsMobileSortOldest = 'Oldest first';
+  rsMobileSortBiggest = 'Biggest first';
+  rsMobileSortSmallest = 'Smallest first';
+  rsMobileSortType = 'Type';
   rsMobilePlaceNetwork = 'Servers (FTP, SFTP)';
   rsMobilePlaceBookmarks = 'Edit bookmarks';
   rsMobileMenuExit = 'Exit';

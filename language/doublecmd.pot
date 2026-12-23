@@ -11880,6 +11880,41 @@ msgctxt "ulng.rsmobilebookmarkdelete"
 msgid "Remove"
 msgstr ""
 
+#: ulng.rsmobilesortname
+msgctxt "ulng.rsmobilesortname"
+msgid "Name A → Z"
+msgstr ""
+
+#: ulng.rsmobilesortnamedesc
+msgctxt "ulng.rsmobilesortnamedesc"
+msgid "Name Z → A"
+msgstr ""
+
+#: ulng.rsmobilesortnewest
+msgctxt "ulng.rsmobilesortnewest"
+msgid "Newest first"
+msgstr ""
+
+#: ulng.rsmobilesortoldest
+msgctxt "ulng.rsmobilesortoldest"
+msgid "Oldest first"
+msgstr ""
+
+#: ulng.rsmobilesortbiggest
+msgctxt "ulng.rsmobilesortbiggest"
+msgid "Biggest first"
+msgstr ""
+
+#: ulng.rsmobilesortsmallest
+msgctxt "ulng.rsmobilesortsmallest"
+msgid "Smallest first"
+msgstr ""
+
+#: ulng.rsmobilesorttype
+msgctxt "ulng.rsmobilesorttype"
+msgid "Type"
+msgstr ""
+
 #: ulng.rsmobileplacenetwork
 msgctxt "ulng.rsmobileplacenetwork"
 msgid "Servers (FTP, SFTP)"
