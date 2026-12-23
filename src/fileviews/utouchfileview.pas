@@ -35,7 +35,7 @@ type
 
   THeaderZone = (hzNone, hzPath, hzCount, hzParent, hzHome, hzRefresh);
 
-  TPlaceKind = (pkFolder, pkBookmarks);
+  TPlaceKind = (pkFolder, pkNetwork, pkBookmarks);
 
   TMarkMode = (mmSelect, mmUnselect, mmInvert);
 
@@ -246,11 +246,16 @@ uses
   DCOSUtils, DCStrUtils, uGlobs, uLng, uPixmapManager, uDCUtils, uFileFunctions,
   uFileSourceProperty, uFileViewWithGrid, uOrderedFileView, uMobile, uDrive,
   uOSUtils, uSysFolders, uKeyboard, uHotDir, uMasks, uMobileUI, uOSForms, fMain,
-  uFileViewWorker, uThumbFileView
+  uFileViewWorker, uThumbFileView, uFileSourceUtil, uFileSourceManager,
+  uFileSystemFileSource, uWfxPluginFileSource, uVfsFileSource
 {$IF DEFINED(UNIX)}
   , uMimeType
 {$ENDIF}
   ;
+
+const
+  // Name of the plugin which connects to servers (FTP, FTPS and SFTP)
+  FTP_PLUGIN = 'FTP';
 
 var
   EmblemCache: TStringList = nil;
@@ -1372,6 +1377,11 @@ begin
   Add(rsMobilePlaceRoot, PathDelim, pkFolder,
       PixMapManager.GetThemeIcon('drive-harddisk', gIconsSize), True);
 
+  // Servers
+  if gWFXPlugins.FindFirstEnabledByName(FTP_PLUGIN) >= 0 then
+    Add(rsMobilePlaceNetwork, EmptyStr, pkNetwork,
+        PixMapManager.GetThemeIcon('cm_networkconnect', gIconsSize), False);
+
   // Directories from the hotlist (favorites)
   if Assigned(gDirectoryHotlist) then
   begin
@@ -1432,6 +1442,7 @@ end;
 procedure TTouchFileView.OpenPlace(AIndex: Integer);
 var
   APath: String;
+  ASource: IFileSource;
 begin
   if (AIndex < 0) or (AIndex > High(FPlaces)) then Exit;
 
@@ -1442,7 +1453,25 @@ begin
       begin
         APath:= IncludeTrailingPathDelimiter(FPlaces[AIndex].Path);
         HidePlaces;
-        if APath <> CurrentPath then CurrentPath:= APath;
+        // A server or an archive can be shown, the place is in the phone
+        if not TFileSystemFileSource.ClassNameIs(FileSource.ClassName) then
+          SetFileSystemPath(Self, APath)
+        else if APath <> CurrentPath then
+          CurrentPath:= APath;
+      end;
+    pkNetwork:
+      begin
+        HidePlaces;
+        ASource:= FileSourceManager.Find(TWfxPluginFileSource, 'wfx://' + FTP_PLUGIN);
+        if ASource = nil then
+          ASource:= TWfxPluginFileSource.CreateByRootName(FTP_PLUGIN);
+        if Assigned(ASource) then
+        begin
+          if FileSource.Equals(ASource) then
+            CurrentPath:= ASource.GetRootDir
+          else
+            AddFileSource(ASource, ASource.GetRootDir);
+        end;
       end;
   end;
 end;
@@ -1452,8 +1481,8 @@ begin
   if FPlacesMode then Exit;
 
   // There is a list of places above the root directory
-  if (FileSourcesCount = 1) and FileSource.IsPathAtRoot(CurrentPath) and
-     (fspDirectAccess in FileSource.Properties) then
+  if TFileSystemFileSource.ClassNameIs(FileSource.ClassName) and
+     FileSource.IsPathAtRoot(CurrentPath) then
     ShowPlaces
   else begin
     inherited ChangePathToParent(AllowChangingFileSource);
@@ -1725,7 +1754,10 @@ begin
     frmMain.Commands.cm_Edit([]);
   end
   else if AFile.FSFile.IsDirectory or AFile.FSFile.IsLinkToDirectory or
-          (AFile.FSFile.Name = '..') then
+          (AFile.FSFile.Name = '..') or
+          // Items of the list of servers are not files, they are just opened
+          (FileSource.IsPathAtRoot(CurrentPath) and
+           (FileSource.IsClass(TWfxPluginFileSource) or FileSource.IsClass(TVfsFileSource))) then
   begin
     ChooseFile(AFile);
   end
@@ -1789,6 +1821,25 @@ begin
   end;
 end;
 
+{en
+   MPEG transport stream: every packet of 188 bytes starts with $47
+}
+function IsTransportStream(const AFileName: String): Boolean;
+var
+  AHandle: THandle;
+  ABuffer: array[0..188] of Byte;
+begin
+  Result:= False;
+  AHandle:= mbFileOpen(AFileName, fmOpenRead or fmShareDenyNone);
+  if AHandle = feInvalidHandle then Exit;
+  try
+    Result:= (FileRead(AHandle, ABuffer, SizeOf(ABuffer)) = SizeOf(ABuffer)) and
+             (ABuffer[0] = $47) and (ABuffer[188] = $47);
+  finally
+    FileClose(AHandle);
+  end;
+end;
+
 function TTouchFileView.IsTextFile(AFile: TDisplayFile): Boolean;
 const
   TEXT_EXTENSIONS = ';txt;log;ini;conf;cfg;md;json;xml;csv;tsv;sh;py;pl;pas;pp;inc;lpr;' +
@@ -1802,6 +1853,8 @@ begin
   begin
     if IsDirectory or IsLinkToDirectory then Exit;
     if not (fspDirectAccess in FileSource.Properties) then Exit;
+    // The same extension have TypeScript sources and MPEG videos
+    if SameText(Extension, 'ts') and IsTransportStream(FullPath) then Exit;
     if Pos(';' + LowerCase(Extension) + ';', TEXT_EXTENSIONS) > 0 then Exit(True);
 {$IF DEFINED(UNIX)}
     try

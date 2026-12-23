@@ -11669,7 +11669,7 @@ msgstr "Vybrat"
 
 #: ulng.rsmobilemarkunselect
 msgid "Unselect"
-msgstr "Odebrat z výběru"
+msgstr "Odznačit"
 
 #: ulng.rsmobileeditorsaveas
 msgid "Save as..."
@@ -11855,6 +11855,11 @@ msgctxt "ulng.rsmobilefindprogress"
 msgid "Searching... found: %d"
 msgstr "Hledám... nalezeno: %d"
 
+#: ulng.rsmobilefindnothere
+msgctxt "ulng.rsmobilefindnothere"
+msgid "Searching is not possible here."
+msgstr "Tady se hledat nedá."
+
 #: ulng.rsmobilefindnothing
 msgctxt "ulng.rsmobilefindnothing"
 msgid "No files found."
@@ -11885,9 +11890,14 @@ msgstr "Hudba"
 msgid "Pictures"
 msgstr "Fotografie"
 
+#: ulng.rsmobileplacenetwork
+msgctxt "ulng.rsmobileplacenetwork"
+msgid "Servers (FTP, SFTP)"
+msgstr "Servery (FTP, SFTP)"
+
 #: ulng.rsmobileplaceroot
 msgid "File system root"
-msgstr "Kořenová složka souborového systému"
+msgstr "Kořenová složka"
 
 #: ulng.rsmobileplacevideos
 msgid "Videos"

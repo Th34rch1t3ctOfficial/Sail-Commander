@@ -74,7 +74,7 @@ type
 implementation
 
 uses
-  LCLProc, Dialogs, Graphics, uFindEx, uDCUtils, uShowMsg, uFileSystemFileSource,
+  LCLProc, Dialogs, Graphics, uMobile, uFindEx, uDCUtils, uShowMsg, uFileSystemFileSource,
   uOSUtils, uFileProcs, uShellExecute, uLng, uPixMapManager, uMyUnix, uOSForms,
   fMain, fFileProperties, DCOSUtils, DCStrUtils, uExts, uArchiveFileSourceUtil, uSysFolders
   {$IF DEFINED(DARWIN)}
@@ -929,7 +929,7 @@ begin
       end;
 
       // Add the "Add to Stash"
-      if FUserWishForContextMenu = uwcmComplete then
+      if (FUserWishForContextMenu = uwcmComplete) and not gMobileMode then
       begin
         mi:= TMenuItem.Create(Self);
         mi.Action:= frmMain.actAddToStash;
@@ -969,15 +969,19 @@ begin
         // Add delimiter menu
         addDelimiterMenuItem( self );
 
-        // Add "Move"
-        mi:=TMenuItem.Create(Self);
-        mi.Action := frmMain.actRename;
-        Self.Items.Add(mi);
+        // Buttons for these are always shown below the files on a phone
+        if not gMobileMode then
+        begin
+          // Add "Move"
+          mi:=TMenuItem.Create(Self);
+          mi.Action := frmMain.actRename;
+          Self.Items.Add(mi);
 
-        // Add "Copy"
-        mi:=TMenuItem.Create(Self);
-        mi.Action := frmMain.actCopy;
-        Self.Items.Add(mi);
+          // Add "Copy"
+          mi:=TMenuItem.Create(Self);
+          mi.Action := frmMain.actCopy;
+          Self.Items.Add(mi);
+        end;
 
         // Add "Delete"
         mi:=TMenuItem.Create(Self);

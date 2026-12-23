@@ -212,6 +212,7 @@ resourcestring
   rsMobilePlaceVideos = 'Videos';
   rsMobilePlaceAndroid = 'Android storage';
   rsMobilePlaceRoot = 'File system root';
+  rsMobilePlaceNetwork = 'Servers (FTP, SFTP)';
   rsMobilePlaceBookmarks = 'Edit bookmarks';
   rsMobileMenuExit = 'Exit';
   rsMobileMenuSettings = 'Settings...';
@@ -275,6 +276,7 @@ resourcestring
   rsMobileFindSize = 'Size:';
   rsMobileFindFolders = 'Folders';
   rsMobileFindProgress = 'Searching... found: %d';
+  rsMobileFindNotHere = 'Searching is not possible here.';
   rsMobileFindNothing = 'No files found.';
   rsMobileOpen = 'Open';
   rsMobileOpenWith = 'Open with...';

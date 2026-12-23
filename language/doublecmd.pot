@@ -11775,6 +11775,11 @@ msgctxt "ulng.rsmobilefindprogress"
 msgid "Searching... found: %d"
 msgstr ""
 
+#: ulng.rsmobilefindnothere
+msgctxt "ulng.rsmobilefindnothere"
+msgid "Searching is not possible here."
+msgstr ""
+
 #: ulng.rsmobilefindnothing
 msgctxt "ulng.rsmobilefindnothing"
 msgid "No files found."
@@ -11803,6 +11808,11 @@ msgstr ""
 
 #: ulng.rsmobileplacepictures
 msgid "Pictures"
+msgstr ""
+
+#: ulng.rsmobileplacenetwork
+msgctxt "ulng.rsmobileplacenetwork"
+msgid "Servers (FTP, SFTP)"
 msgstr ""
 
 #: ulng.rsmobileplaceroot

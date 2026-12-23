@@ -93,7 +93,7 @@ uses
   StdCtrls, ExtCtrls, Buttons, LCLType, LCLIntf, LCLProc,
   SynEditWrappedView, SynEditMouseCmds, uPixMapManager,
   Math, GraphType, IntfGraphics, FPImage, LazUTF8, Process, uGlobsPaths, uGlobs, uLng, uMobile, uEarlyConfig,
-  uTouchFileView, fMain, fOptionsFrame, DateUtils, uFile, uFileView, uFileSource,
+  uShowMsg, uTouchFileView, fMain, fOptionsFrame, DateUtils, uFile, uFileView, uFileSource,
   uFileSystemFileSource, uSearchResultFileSource, uFindFiles, uFindThread, uFileSourceProperty
 {$IF DEFINED(LCLQT5)}
   , WSLCLClasses, QtWSMenus, qtwidgets, qtobjects, qt5, qtint, QtWSDialogs, InterfaceBase, Dialogs, DCOSUtils, uSysFolders
@@ -1276,8 +1276,21 @@ constructor TMobileSettings.Create;
 begin
   FValues:= TStringList.Create;
   FOverlay:= TMobileOverlay.CreateFor(frmMain, False);
+  // Space for the display cutout
+  with TPanel.Create(FOverlay) do
+  begin
+    BevelOuter:= bvNone;
+    Color:= clBlack;
+    ParentBackground:= False;
+    Height:= MobileTopMargin;
+    Top:= -1;
+    Align:= alTop;
+    Visible:= MobileTopMargin > 0;
+    Parent:= FOverlay;
+  end;
   FList:= TMobileList.Create(FOverlay);
   FList.Parent:= FOverlay;
+  FList.Top:= MobileTopMargin;
   FList.Align:= alClient;
   FList.OnRowClick:= @RowClick;
   FMemo:= TMemo.Create(FOverlay);
@@ -1304,6 +1317,7 @@ begin
   // The ignore list is a text, the other pages are lists
   if APage = spIgnore then
   begin
+    FList.Top:= MobileTopMargin;
     FList.Align:= alTop;
     FList.Height:= MobilePx(48 + 66);
     FMemo.Visible:= True;
@@ -1671,6 +1685,7 @@ end;
 
 constructor TMobileFindDialog.Create;
 var
+  AFiles: TFiles;
   Y, W, H, AMargin, AHalf: Integer;
 
   procedure AddLabel(const ACaption: String; AHeight: Integer; ABold: Boolean = False);
@@ -1737,7 +1752,12 @@ begin
   Inc(Y, H + MobilePx(6));
   FRegEx:= AddCheck(rsMobileFindRegEx, AMargin, MobilePx(110));
   FSelected:= AddCheck(rsMobileFindSelected, AMargin + MobilePx(110), W - AMargin * 2 - MobilePx(110));
-  FSelected.Enabled:= frmMain.ActiveFrame.CloneSelectedFiles.Count > 0;
+  AFiles:= frmMain.ActiveFrame.CloneSelectedFiles;
+  try
+    FSelected.Enabled:= AFiles.Count > 0;
+  finally
+    AFiles.Free;
+  end;
   Inc(Y, H + MobilePx(8));
 
   FStart:= TButton.Create(FPanel);
@@ -1965,7 +1985,11 @@ end;
 procedure MobileShowFindDialog;
 begin
   if Assigned(FindDialog) then Exit;
-  if not (fspSearchable in frmMain.ActiveFrame.FileSource.GetProperties) then Exit;
+  if not (fspSearchable in frmMain.ActiveFrame.FileSource.GetProperties) then
+  begin
+    msgWarning(rsMobileFindNotHere);
+    Exit;
+  end;
   FindDialog:= TMobileFindDialog.Create;
 end;
 
@@ -2023,7 +2047,6 @@ type
     FButtons: array[0..3] of TSpeedButton;
     FSaveAs: TBasicAction;
     FMenu: TPopupMenu;
-    FTimer: TTimer;
     // Touches: a tap places the caret, a finger moves the text, a long
     // press selects a word and the finger then extends the selection
     FDownX, FDownY, FDownTop: Integer;
@@ -2041,12 +2064,14 @@ type
     procedure EditorMouseMove(Sender: TObject; Shift: TShiftState; X, Y: Integer);
     procedure PanelResize(Sender: TObject);
     procedure SpaceResize(Sender: TObject);
-    procedure TimerTick(Sender: TObject);
+    procedure IdleHandler(Sender: TObject; var Done: Boolean);
+    procedure UpdateTitle;
     procedure MenuClick(Sender: TObject);
     procedure ItemClick(Sender: TObject);
   public
     constructor CreateFor(AForm: TForm; AEditor: TSynEdit;
       ASave, ASaveAs, AFind, AFindNext: TBasicAction);
+    destructor Destroy; override;
   end;
 
   // Access to the view position, it counts wrapped lines
@@ -2115,6 +2140,8 @@ begin
   FSpace.Align:= alTop;
   FSpace.BevelOuter:= bvNone;
   FSpace.Caption:= EmptyStr;
+  FSpace.Color:= clBlack;
+  FSpace.ParentBackground:= False;
   FSpace.OnResize:= @SpaceResize;
   FSpace.Height:= MobileTopMargin;
   FSpace.Visible:= MobileTopMargin > 0;
@@ -2218,10 +2245,9 @@ begin
   FEditMenu.Items[2].Caption:= rsMobileEditPaste;
   FEditMenu.Items[3].Caption:= rsMobileEditSelectAll;
 
-  FTimer:= TTimer.Create(Self);
-  FTimer.Interval:= 300;
-  FTimer.OnTimer:= @TimerTick;
-  TimerTick(nil);
+  // The title is checked after the user did something, not all the time
+  Application.AddOnIdleHandler(@IdleHandler);
+  UpdateTitle;
 
   PanelResize(FPanel);
 end;
@@ -2381,7 +2407,18 @@ begin
   FTitle.SetBounds(MobilePx(12), 0, Max(0, X - MobilePx(16)), H);
 end;
 
-procedure TMobileEditorHeader.TimerTick(Sender: TObject);
+destructor TMobileEditorHeader.Destroy;
+begin
+  Application.RemoveAllHandlersOfObject(Self);
+  inherited Destroy;
+end;
+
+procedure TMobileEditorHeader.IdleHandler(Sender: TObject; var Done: Boolean);
+begin
+  UpdateTitle;
+end;
+
+procedure TMobileEditorHeader.UpdateTitle;
 var
   S: String;
 begin

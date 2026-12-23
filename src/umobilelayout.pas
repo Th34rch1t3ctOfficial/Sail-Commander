@@ -47,7 +47,7 @@ procedure MobileUpdatePanels;
 implementation
 
 uses
-  Controls, StdCtrls, EditBtn, GroupedEdit, Buttons, Forms, Menus, ExtCtrls, Math, LCLType, LMessages, uGlobs, uMobile, uFilePanelSelect,
+  Controls, ComCtrls, StdCtrls, EditBtn, GroupedEdit, Buttons, Forms, Menus, ExtCtrls, Math, LCLType, LMessages, uGlobs, uMobile, uFilePanelSelect,
   uPixMapManager, IntfGraphics, GraphType, FPImage, uTouchFileView,
   uOperationsManager, uFileSourceOperation, uLng, KASToolBar, KASToolItems, uKASToolItemsExtended, uMobileUI, fMain
 {$IF DEFINED(LCLQT5)}
@@ -60,6 +60,7 @@ const
   MOBILE_COMMANDS: array[0..4] of String = ('cm_Edit', 'cm_Copy', 'cm_Rename', 'cm_MakeDir', 'cm_Delete');
 
   KEYS_HEIGHT = 56;
+  PROGRESS_HEIGHT = 12;
 
   // Side bar buttons from the top to the bottom
   SIDE_BUTTONS: array[0..4] of (sbSwitch, sbEqual) = (sbSwitch, sbSwitch, sbSwitch, sbEqual, sbEqual);
@@ -151,6 +152,7 @@ type
     FToolTracking, FToolDragged: Boolean;
     FSideBar: TMobileSideBar;
     procedure ProgressTimer(Sender: TObject);
+    procedure OperationAdded(Item: TOperationsManagerItem; Event: TOperationManagerEvent);
     procedure KeyButtonClick(Sender: TObject);
     procedure MenuButtonClick(Sender: TObject);
     procedure ToolClipResize(Sender: TObject);
@@ -238,7 +240,7 @@ begin
   Canvas.FillRect(ClientRect);
   H:= Max(2, MobilePx(4));
   R:= Classes.Rect(0, (ClientHeight - H) div 2, ClientWidth, (ClientHeight - H) div 2 + H);
-  DrawProgress(Canvas, R, FProgress, ColorToRGB(Color), ColorToRGB(clBtnText));
+  DrawProgress(Canvas, R, FProgress, ColorToRGB(Color), clWhite);
 end;
 
 procedure TMobileProgressStrip.MouseUp(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
@@ -352,6 +354,8 @@ end;
 procedure TMobileOperationsView.MouseUp(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
 var
   I: Integer;
+  AList: TFPList;
+  AFound: Boolean;
   AButton: TOperationButton;
 begin
   inherited MouseUp(Button, Shift, X, Y);
@@ -360,7 +364,13 @@ begin
       if PtInRect(GetButtonRect(I, AButton), Classes.Point(X, Y)) then
       begin
         // The operation could be finished meanwhile
-        if GetOperations.IndexOf(FItems[I]) < 0 then Exit;
+        AList:= GetOperations;
+        try
+          AFound:= AList.IndexOf(FItems[I]) >= 0;
+        finally
+          AList.Free;
+        end;
+        if not AFound then Exit;
         case AButton of
           obPause: FItems[I].Operation.TogglePause;
           obCancel: FItems[I].Operation.Stop;
@@ -485,6 +495,11 @@ begin
   FreeAndNil(FOperations);
 end;
 
+procedure TLayoutHelper.OperationAdded(Item: TOperationsManagerItem; Event: TOperationManagerEvent);
+begin
+  if Assigned(FProgressTimer) then FProgressTimer.Enabled:= True;
+end;
+
 procedure TLayoutHelper.ProgressTimer(Sender: TObject);
 var
   I: Integer;
@@ -500,10 +515,9 @@ begin
     if AList.Count > 0 then AProgress:= AProgress / AList.Count;
     if FProgress.Visible <> (AList.Count > 0) then
     begin
-      // Above the tool bar, below the space for the display cutout
       FProgress.Visible:= (AList.Count > 0);
-      FProgress.Top:= FTopPanel.Top - 1;
     end;
+    if AList.Count = 0 then FProgressTimer.Enabled:= False;
     if FProgress.FProgress <> AProgress then
     begin
       FProgress.FProgress:= AProgress;
@@ -901,6 +915,12 @@ begin
       if Assigned(ALabel) and (ALabel.AnchorSideTop.Control <> AChild.AnchorSideTop.Control) or
          (Assigned(ALabel) and (AChild.AnchorSideTop.Control <> ALabel)) then
       begin
+        // What was below the label goes below the edit
+        for J:= 0 to AControl.ControlCount - 1 do
+          if (AControl.Controls[J] <> AChild) and
+             (AControl.Controls[J].AnchorSideTop.Control = ALabel) and
+             (AControl.Controls[J].AnchorSideTop.Side = asrBottom) then
+            AControl.Controls[J].AnchorSideTop.Control:= AChild;
         // The label takes the place of the edit
         ATopControl:= AChild.AnchorSideTop.Control;
         ATopSide:= AChild.AnchorSideTop.Side;
@@ -939,19 +959,25 @@ procedure LayoutButtonGrid(AControl: TWinControl);
 var
   I, N, W, H, AGap, AWidth, AHeight: Integer;
   AButton: TControl;
+  ACount: Integer = 0;
 begin
   AGap:= MobilePx(8);
   H:= 0;
   for I:= 0 to AControl.ControlCount - 1 do
     if AControl.Controls[I].Visible then
     begin
+      Inc(ACount);
       W:= 0;
       AHeight:= 0;
       AControl.Controls[I].GetPreferredSize(W, AHeight, True, False);
       H:= Max(H, AHeight);
     end;
   H:= Max(H, MobilePx(40));
-  AWidth:= Max(1, (AControl.ClientWidth - AGap * 3) div 2);
+  // The only button takes the whole line
+  if ACount = 1 then
+    AWidth:= Max(1, AControl.ClientWidth - AGap * 2)
+  else
+    AWidth:= Max(1, (AControl.ClientWidth - AGap * 3) div 2);
   N:= 0;
   for I:= 0 to AControl.ControlCount - 1 do
   begin
@@ -1059,6 +1085,29 @@ begin
   Result:= Result + AControl.ChildSizing.TopBottomSpacing + MobilePx(10);
 end;
 
+{en
+   Pages of a dialog are as high as their content
+}
+procedure FitPages(AControl: TWinControl; AMaxHeight: Integer);
+var
+  I, J, AHeight: Integer;
+  APages: TPageControl;
+begin
+  for I:= 0 to AControl.ControlCount - 1 do
+  begin
+    if not (AControl.Controls[I] is TPageControl) then Continue;
+    APages:= TPageControl(AControl.Controls[I]);
+    if (APages.Align <> alNone) or (akBottom in APages.Anchors) or
+       (APages.ActivePage = nil) then Continue;
+    AHeight:= 0;
+    for J:= 0 to APages.PageCount - 1 do
+      if APages.Pages[J].TabVisible then
+        AHeight:= Max(AHeight, ContentHeight(APages.Pages[J]));
+    AHeight:= AHeight + APages.Height - APages.ActivePage.ClientHeight;
+    APages.Height:= Min(AHeight, AMaxHeight);
+  end;
+end;
+
 var
   CardResizing: Boolean = False;
 
@@ -1096,6 +1145,8 @@ begin
     for I:= 0 to ButtonGrids.Count - 1 do
       if GetParentForm(TControl(ButtonGrids[I]), False) = AForm then
         LayoutButtonGrid(TWinControl(ButtonGrids[I]));
+    // The buttons are below the pages
+    FitPages(AForm, frmMain.ClientHeight - MobileTopMargin - MobilePx(90));
     // The dialog is narrower than on a desktop, so its content can be higher
     AHeight:= AForm.Height;
     if not AForm.AutoSize then
@@ -1115,6 +1166,10 @@ begin
     AMaxHeight:= frmMain.ClientHeight - MobileTopMargin - MobilePx(16);
     AHeight:= Min(AHeight, AMaxHeight);
     if AForm.Height <> AHeight then AForm.Height:= AHeight;
+    // The panels have their final width now
+    for I:= 0 to ButtonGrids.Count - 1 do
+      if GetParentForm(TControl(ButtonGrids[I]), False) = AForm then
+        LayoutButtonGrid(TWinControl(ButtonGrids[I]));
     AForm.Left:= Max(0, (frmMain.ClientWidth - AForm.Width) div 2);
     AForm.Top:= Max(MobileTopMargin + MobilePx(8), (frmMain.ClientHeight - AForm.Height) div 4);
   finally
@@ -1440,6 +1495,8 @@ begin
          SameText(ACommand, 'cm_Options') or
          SameText(ACommand, 'cm_MultiRename') or SameText(ACommand, 'cm_SyncDirs') or
          SameText(ACommand, 'cm_CopyFullNamesToClip') or
+         // Servers are in the list of places
+         SameText(ACommand, 'cm_NetworkConnect') or
          SameText(ACommand, 'cm_ColumnsView') or SameText(ACommand, 'cm_ThumbnailsView') then
         RemoveButton(I)
       else if SameText(ACommand, 'cm_MarkInvert') then
@@ -1543,7 +1600,7 @@ begin
       FTopSpace.ParentBackground:= False;
       FTopSpace.OnResize:= @KeysResize;
     end;
-    FTopSpace.Tag:= MobileTopMargin;
+    FTopSpace.Tag:= Max(MobileTopMargin, MobilePx(PROGRESS_HEIGHT));
     FTopSpace.Height:= FTopSpace.Tag;
     FTopSpace.Visible:= FTopSpace.Tag > 0;
 
@@ -1618,19 +1675,23 @@ begin
     UpdateToolBarBounds;
     if not Assigned(FProgress) then
     begin
-      // Progress of the file operations between the cutout space and the tool bar
+      // Progress of the file operations at the bottom of the cutout space,
+      // just above the tool bar, so nothing moves when it appears
       FProgress:= TMobileProgressStrip.Create(frmMain);
-      FProgress.Align:= alTop;
-      FProgress.Height:= MobilePx(12);
+      FProgress.Color:= clBlack;
+      FProgress.Align:= alBottom;
+      FProgress.Height:= MobilePx(PROGRESS_HEIGHT);
       FProgress.Visible:= False;
-      FProgress.Parent:= frmMain;
+      FProgress.Parent:= FTopSpace;
+      // It runs only during the operations
       FProgressTimer:= TTimer.Create(frmMain);
+      FProgressTimer.Enabled:= False;
       FProgressTimer.Interval:= 300;
       FProgressTimer.OnTimer:= @ProgressTimer;
+      OperationsManager.AddEventsListener([omevOperationAdded], @OperationAdded);
     end;
     FTopPanel.Top:= -1;
-    FProgress.Top:= -2;
-    FTopSpace.Top:= -3;
+    FTopSpace.Top:= -2;
   end;
 end;
 
