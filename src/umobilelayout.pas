@@ -63,7 +63,7 @@ const
   PROGRESS_HEIGHT = 12;
 
   // Side bar buttons from the top to the bottom
-  SIDE_BUTTONS: array[0..4] of (sbSwitch, sbEqual) = (sbSwitch, sbSwitch, sbSwitch, sbEqual, sbEqual);
+  SIDE_BUTTONS: array[0..3] of (sbSwitch, sbEqual) = (sbEqual, sbSwitch, sbSwitch, sbSwitch);
 
 type
 
@@ -71,7 +71,7 @@ type
 
   {en
      Narrow bar next to the file panel: an arrow switches to the opposite
-     panel, an equals sign shows the current directory in the opposite panel
+     panel, the sign above the arrows shows this directory in the opposite panel
   }
   TMobileSideBar = class(TCustomControl)
   private
@@ -646,13 +646,13 @@ begin
         end;
       sbEqual:
         begin
-          // Outlined bar
-          D:= Max(2, H div 3);
-          Canvas.Polyline([Classes.Point(CX - W, CY - D),
-                           Classes.Point(CX + W, CY - D),
-                           Classes.Point(CX + W, CY + D),
-                           Classes.Point(CX - W, CY + D),
-                           Classes.Point(CX - W, CY - D)]);
+          // The same sign as on a desktop: the opposite panel gets this folder
+          if frmMain.SelectedPanel = fpLeft then D:= 1 else D:= -1;
+          Canvas.Pen.Width:= Max(2, MobilePx(5) div 2);
+          Canvas.Polyline([Classes.Point(CX - D * (H div 2), CY - H),
+                           Classes.Point(CX + D * (H div 2), CY),
+                           Classes.Point(CX - D * (H div 2), CY + H)]);
+          Canvas.Pen.Width:= Max(1, MobilePx(3) div 2);
         end;
     end;
   end;
