@@ -91,7 +91,7 @@ implementation
 
 uses
   StdCtrls, ExtCtrls, Buttons, LCLType, LCLIntf, LCLProc,
-  SynEditWrappedView, uPixMapManager,
+  SynEditWrappedView, SynEditMouseCmds, uPixMapManager,
   Math, GraphType, IntfGraphics, FPImage, LazUTF8, Process, uGlobsPaths, uGlobs, uLng, uMobile, uEarlyConfig,
   uTouchFileView, fMain, fOptionsFrame, DateUtils, uFile, uFileView, uFileSource,
   uFileSystemFileSource, uSearchResultFileSource, uFindFiles, uFindThread, uFileSourceProperty
@@ -2024,13 +2024,18 @@ type
     FSaveAs: TBasicAction;
     FMenu: TPopupMenu;
     FTimer: TTimer;
-    // Scrolling by a finger
-    FDownY, FDownTop: Integer;
-    FScrolling: Boolean;
-    FOldMouseDown: TMouseEvent;
-    FOldMouseMove: TMouseMoveEvent;
-    FOldMouseUp: TMouseEvent;
-    procedure Deselect(Data: PtrInt);
+    // Touches: a tap places the caret, a finger moves the text, a long
+    // press selects a word and the finger then extends the selection
+    FDownX, FDownY, FDownTop: Integer;
+    FMoved, FSelecting: Boolean;
+    FAnchor: TPoint;
+    FPressTimer: TTimer;
+    FEditMenu: TPopupMenu;
+    procedure PressTimerTick(Sender: TObject);
+    procedure ClearMouseActions(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+    procedure ShowKeyboard;
+    procedure ShowEditMenu(X, Y: Integer);
+    procedure EditItemClick(Sender: TObject);
     procedure EditorMouseUp(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
     procedure EditorMouseDown(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
     procedure EditorMouseMove(Sender: TObject; Shift: TShiftState; X, Y: Integer);
@@ -2051,6 +2056,11 @@ const
   EM_SAVE_AS = 1;
   EM_CLOSE = 2;
   EM_SETTINGS = 3;
+
+  EE_COPY = 1;
+  EE_CUT = 2;
+  EE_PASTE = 3;
+  EE_SELECT_ALL = 4;
 
 function CreateFindNextIcon(ASize: Integer): TBitmap;
 var
@@ -2091,6 +2101,7 @@ const
 var
   I, ASize: Integer;
   ABitmap: TBitmap;
+  AMenuItem: TMenuItem;
 begin
   inherited Create(AForm);
   FForm:= AForm;
@@ -2178,12 +2189,34 @@ begin
   AddItem(rsMobileEditorCloseNoSave, EM_CLOSE);
   AddItem(rsMobileMenuSettings, EM_SETTINGS);
 
-  FOldMouseDown:= AEditor.OnMouseDown;
-  FOldMouseMove:= AEditor.OnMouseMove;
+  // The desktop mouse actions (selection by dragging) do not suit a finger,
+  // the touches are handled here
+  FEditor:= AEditor;
+  ClearMouseActions(AEditor, mbLeft, [], 0, 0);
+  // The options of the editor reset the actions, so they are cleared before
+  // every touch too
+  AEditor.RegisterBeforeMouseDownHandler(@ClearMouseActions);
   AEditor.OnMouseDown:= @EditorMouseDown;
   AEditor.OnMouseMove:= @EditorMouseMove;
-  FOldMouseUp:= AEditor.OnMouseUp;
   AEditor.OnMouseUp:= @EditorMouseUp;
+
+  FPressTimer:= TTimer.Create(Self);
+  FPressTimer.Enabled:= False;
+  FPressTimer.Interval:= 550;
+  FPressTimer.OnTimer:= @PressTimerTick;
+
+  FEditMenu:= TPopupMenu.Create(Self);
+  for I:= EE_COPY to EE_SELECT_ALL do
+  begin
+    AMenuItem:= TMenuItem.Create(FEditMenu);
+    AMenuItem.Tag:= I;
+    AMenuItem.OnClick:= @EditItemClick;
+    FEditMenu.Items.Add(AMenuItem);
+  end;
+  FEditMenu.Items[0].Caption:= rsMobileEditCopy;
+  FEditMenu.Items[1].Caption:= rsMobileEditCut;
+  FEditMenu.Items[2].Caption:= rsMobileEditPaste;
+  FEditMenu.Items[3].Caption:= rsMobileEditSelectAll;
 
   FTimer:= TTimer.Create(Self);
   FTimer.Interval:= 300;
@@ -2193,47 +2226,134 @@ begin
   PanelResize(FPanel);
 end;
 
+procedure TMobileEditorHeader.ClearMouseActions(Sender: TObject;
+  Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+begin
+  // Without this option the editor uses its built-in actions, not these
+  if not (emUseMouseActions in FEditor.MouseOptions) then
+    FEditor.MouseOptions:= FEditor.MouseOptions + [emUseMouseActions];
+  FEditor.MouseActions.Clear;
+  FEditor.MouseTextActions.Clear;
+  FEditor.MouseSelActions.Clear;
+end;
+
 procedure TMobileEditorHeader.EditorMouseDown(Sender: TObject;
   Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
 begin
+  if Button <> mbLeft then Exit;
+  FDownX:= X;
   FDownY:= Y;
   FDownTop:= TSynEditAccess(FEditor).TopView;
-  FScrolling:= False;
-  if Assigned(FOldMouseDown) then FOldMouseDown(Sender, Button, Shift, X, Y);
+  FMoved:= False;
+  FSelecting:= False;
+  FPressTimer.Enabled:= False;
+  FPressTimer.Enabled:= True;
 end;
 
 procedure TMobileEditorHeader.EditorMouseMove(Sender: TObject;
   Shift: TShiftState; X, Y: Integer);
+var
+  APos: TPoint;
 begin
-  if ssLeft in Shift then
+  if not (ssLeft in Shift) then Exit;
+  if FSelecting then
   begin
-    // A finger moves the text instead of selecting it
-    if (not FScrolling) and (Abs(Y - FDownY) > MobilePx(10)) then
-      FScrolling:= True;
-    if FScrolling then
-    begin
-      TSynEditAccess(FEditor).TopView:= Max(1, FDownTop - (Y - FDownY) div Max(1, FEditor.LineHeight));
-      FEditor.BlockBegin:= FEditor.LogicalCaretXY;
-    end;
+    // The selection goes from the long pressed word to the finger
+    APos:= FEditor.PixelsToLogicalPos(Classes.Point(X, Y));
+    FEditor.LogicalCaretXY:= APos;
+    FEditor.BlockBegin:= FAnchor;
+    FEditor.BlockEnd:= APos;
+    Exit;
   end;
-  if Assigned(FOldMouseMove) then FOldMouseMove(Sender, Shift, X, Y);
-end;
-
-procedure TMobileEditorHeader.Deselect(Data: PtrInt);
-begin
-  FEditor.BlockBegin:= FEditor.LogicalCaretXY;
+  if (not FMoved) and ((Abs(Y - FDownY) > MobilePx(10)) or (Abs(X - FDownX) > MobilePx(10))) then
+  begin
+    FMoved:= True;
+    FPressTimer.Enabled:= False;
+  end;
+  // A finger moves the text
+  if FMoved then
+    TSynEditAccess(FEditor).TopView:= Max(1, FDownTop - (Y - FDownY) div Max(1, FEditor.LineHeight));
 end;
 
 procedure TMobileEditorHeader.EditorMouseUp(Sender: TObject;
   Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
 begin
-  if Assigned(FOldMouseUp) then FOldMouseUp(Sender, Button, Shift, X, Y);
-  // The editor finishes the selection after this event
-  if FScrolling then
+  if Button <> mbLeft then Exit;
+  FPressTimer.Enabled:= False;
+  if FSelecting then
   begin
-    FScrolling:= False;
-    Application.QueueAsyncCall(@Deselect, 0);
+    FSelecting:= False;
+    ShowEditMenu(X, Y);
+  end
+  else if not FMoved then
+  begin
+    // A tap places the caret and shows the keyboard
+    FEditor.LogicalCaretXY:= FEditor.PixelsToLogicalPos(Classes.Point(X, Y));
+    FEditor.BlockBegin:= FEditor.LogicalCaretXY;
+    if FEditor.CanSetFocus then FEditor.SetFocus;
+    ShowKeyboard;
   end;
+  FMoved:= False;
+end;
+
+procedure TMobileEditorHeader.PressTimerTick(Sender: TObject);
+begin
+  FPressTimer.Enabled:= False;
+  if FMoved then Exit;
+  // A long press selects the word under the finger
+  FEditor.LogicalCaretXY:= FEditor.PixelsToLogicalPos(Classes.Point(FDownX, FDownY));
+  FEditor.SelectWord;
+  FAnchor:= FEditor.BlockBegin;
+  if not FEditor.SelAvail then FAnchor:= FEditor.LogicalCaretXY;
+  FSelecting:= True;
+  if FEditor.CanSetFocus then FEditor.SetFocus;
+end;
+
+procedure TMobileEditorHeader.ShowKeyboard;
+{$IF DEFINED(LCLQT5)}
+var
+  AEvent: QEventH;
+  AWidget: QWidgetH;
+begin
+  if not FEditor.HandleAllocated then Exit;
+  // The editor is drawn by itself, Qt does not know that it takes text,
+  // so the virtual keyboard is asked for; whole words are typed at once
+  // only after they are finished, so every letter is sent at once instead
+  AWidget:= TQtWidget(FEditor.Handle).GetContainerWidget;
+  QWidget_setAttribute(AWidget, QtWA_InputMethodEnabled);
+  QWidget_setInputMethodHints(AWidget, QtImhNoPredictiveText);
+  AEvent:= QEvent_Create(QEventRequestSoftwareInputPanel);
+  try
+    QCoreApplication_sendEvent(AWidget, AEvent);
+  finally
+    QEvent_Destroy(AEvent);
+  end;
+end;
+{$ELSE}
+begin
+end;
+{$ENDIF}
+
+procedure TMobileEditorHeader.ShowEditMenu(X, Y: Integer);
+var
+  P: TPoint;
+begin
+  FEditMenu.Items[0].Visible:= FEditor.SelAvail;
+  FEditMenu.Items[1].Visible:= FEditor.SelAvail and not FEditor.ReadOnly;
+  FEditMenu.Items[2].Visible:= not FEditor.ReadOnly;
+  P:= FEditor.ClientToScreen(Classes.Point(X, Y));
+  MobileShowMenuItems(FEditMenu.Items, P.X, P.Y);
+end;
+
+procedure TMobileEditorHeader.EditItemClick(Sender: TObject);
+begin
+  case TMenuItem(Sender).Tag of
+    EE_COPY: FEditor.CopyToClipboard;
+    EE_CUT: FEditor.CutToClipboard;
+    EE_PASTE: FEditor.PasteFromClipboard;
+    EE_SELECT_ALL: FEditor.SelectAll;
+  end;
+  if TMenuItem(Sender).Tag in [EE_CUT, EE_PASTE] then ShowKeyboard;
 end;
 
 procedure TMobileEditorHeader.SpaceResize(Sender: TObject);

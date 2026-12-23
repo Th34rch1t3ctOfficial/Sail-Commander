@@ -11635,6 +11635,26 @@ msgstr ""
 msgid "Invert selection"
 msgstr ""
 
+#: ulng.rsmobileeditcopy
+msgctxt "ulng.rsmobileeditcopy"
+msgid "Copy"
+msgstr ""
+
+#: ulng.rsmobileeditcut
+msgctxt "ulng.rsmobileeditcut"
+msgid "Cut"
+msgstr ""
+
+#: ulng.rsmobileeditpaste
+msgctxt "ulng.rsmobileeditpaste"
+msgid "Paste"
+msgstr ""
+
+#: ulng.rsmobileeditselectall
+msgctxt "ulng.rsmobileeditselectall"
+msgid "Select all"
+msgstr ""
+
 #: ulng.rsmobilepickfolder
 msgctxt "ulng.rsmobilepickfolder"
 msgid "Choose a folder"

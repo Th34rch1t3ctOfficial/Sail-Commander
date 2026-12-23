@@ -247,6 +247,10 @@ resourcestring
   rsMobileMarkSelect = 'Select';
   rsMobileMarkUnselect = 'Unselect';
   rsMobileMarkInvert = 'Invert selection';
+  rsMobileEditCopy = 'Copy';
+  rsMobileEditCut = 'Cut';
+  rsMobileEditPaste = 'Paste';
+  rsMobileEditSelectAll = 'Select all';
   rsMobilePickFolder = 'Choose a folder';
   rsMobilePickFile = 'Choose a file';
   rsMobilePickThisFolder = 'Use this folder';

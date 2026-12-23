@@ -11715,6 +11715,26 @@ msgstr "Upravit"
 msgid "Invert selection"
 msgstr "Invertovat výběr"
 
+#: ulng.rsmobileeditcopy
+msgctxt "ulng.rsmobileeditcopy"
+msgid "Copy"
+msgstr "Kopírovat"
+
+#: ulng.rsmobileeditcut
+msgctxt "ulng.rsmobileeditcut"
+msgid "Cut"
+msgstr "Vyjmout"
+
+#: ulng.rsmobileeditpaste
+msgctxt "ulng.rsmobileeditpaste"
+msgid "Paste"
+msgstr "Vložit"
+
+#: ulng.rsmobileeditselectall
+msgctxt "ulng.rsmobileeditselectall"
+msgid "Select all"
+msgstr "Vybrat vše"
+
 #: ulng.rsmobilepickfolder
 msgctxt "ulng.rsmobilepickfolder"
 msgid "Choose a folder"
