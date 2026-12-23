@@ -22,7 +22,8 @@ implementation
 
 uses
   Forms, Controls, Dialogs, LCLProc, LCLStrConsts, syncobjs,
-  uDebug, uLng, uGlobs, uDCVersion, DCOSUtils, LazUTF8, DCConvertEncoding;
+  uDebug, uLng, uGlobs, uDCVersion, DCOSUtils, LazUTF8, DCConvertEncoding,
+  Clipbrd, uMobile, uShowMsg, DCBasicTypes;
 
 type
   THandleException = class
@@ -39,6 +40,8 @@ type
 
 var
   HandleExceptionObj: THandleException;
+  // Details of the shown exception, they can be copied on a phone
+  LastBackTrace: String;
 
 function ExceptionToString: String;
 var
@@ -120,16 +123,34 @@ begin
   WriteExceptionToFile(gErrorFile, ExceptionText);
 end;
 
+{en
+   On a phone there is a button which copies the error with its details
+}
+function MobileExceptionDialog(const AMessage, AText: String): Integer;
+var
+  AButtons: TDynamicStringArray = nil;
+begin
+  SetLength(AButtons, 2);
+  AButtons[0]:= StringReplace(rsMbIgnore, '&', '', [rfReplaceAll]);
+  AButtons[1]:= StringReplace(rsMbAbort, '&', '', [rfReplaceAll]);
+  if MsgChoiceBox(AText, Application.Title + ' - ' + rsMtError, mtError, AButtons, 0, 0,
+                  AMessage + LineEnding + LastBackTrace) = 1 then
+    Result:= mrAbort
+  else
+    Result:= mrIgnore;
+end;
+
 procedure ShowExceptionDialog(const ExceptionText: String = '');
 // Based on TApplication.ShowException.
 var
-  Msg: string;
+  Msg, Text: string;
   MsgResult: Integer;
 begin
   if AppNoExceptionMessages in Application.Flags then exit;
 
   if ExceptionText = EmptyStr then
   begin
+    LastBackTrace := ExceptionToString;
     if Assigned(ExceptObject) and (ExceptObject is Exception) then
       Msg := Exception(ExceptObject).Message
     else
@@ -147,14 +168,17 @@ begin
   begin
     DisableIdleHandler;
     try
-      MsgResult := MessageDlg(
-        Application.Title + ' - ' + rsMtError,
-        rsMtError + ':' + LineEnding + Msg + LineEnding + LineEnding +
+      Text := rsMtError + ':' + LineEnding + Msg + LineEnding + LineEnding +
         Format(rsUnhandledExceptionMessage,
           [LineEnding + gErrorFile + LineEnding + LineEnding,
            StringReplace(rsMbIgnore, '&', '', [rfReplaceAll]),
-           StringReplace(rsMbAbort, '&', '', [rfReplaceAll])]),
-        mtError, [mbIgnore, mbAbort], 0, mbIgnore);
+           StringReplace(rsMbAbort, '&', '', [rfReplaceAll])]);
+
+      if gMobileMode then
+        MsgResult := MobileExceptionDialog(Msg, Text)
+      else
+        MsgResult := MessageDlg(Title + ' - ' + rsMtError, Text,
+                                mtError, [mbIgnore, mbAbort], 0, mbIgnore);
 
     finally
       EnableIdleHandler;
@@ -169,7 +193,10 @@ end;
 
 procedure ShowException(e: Exception);
 begin
-  MessageDlg(Application.Title, rsMsgLogError + LineEnding + e.Message, mtError, [mbOK], 0);
+  if gMobileMode then
+    msgError(rsMsgLogError + LineEnding + e.Message)
+  else
+    MessageDlg(Application.Title, rsMsgLogError + LineEnding + e.Message, mtError, [mbOK], 0);
 end;
 
 procedure HandleException(e: Exception; AThread: TThread);
@@ -195,6 +222,7 @@ begin
   if MainThreadID = GetCurrentThreadId then
   begin
     BackTrace := ExceptionToString;
+    LastBackTrace := BackTrace;
     DCDebug(BackTrace);
     WriteExceptionToErrorFile(BackTrace);
     ShowExceptionDialog(e.Message);
@@ -219,6 +247,7 @@ end;
 
 procedure THandleException.ShowException;
 begin
+  LastBackTrace := FHandleExceptionBackTrace;
   WriteExceptionToErrorFile(FHandleExceptionBackTrace);
   ShowExceptionDialog(FHandleExceptionMessage);
 end;

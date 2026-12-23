@@ -11915,6 +11915,11 @@ msgctxt "ulng.rsmobilesorttype"
 msgid "Type"
 msgstr ""
 
+#: ulng.rsmobilecopied
+msgctxt "ulng.rsmobilecopied"
+msgid "Copied"
+msgstr ""
+
 #: ulng.rsmobileplacenetwork
 msgctxt "ulng.rsmobileplacenetwork"
 msgid "Servers (FTP, SFTP)"

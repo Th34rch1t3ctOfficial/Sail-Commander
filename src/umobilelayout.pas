@@ -86,6 +86,16 @@ type
     constructor Create(AOwner: TComponent); override;
   end;
 
+  { TMobileFreeWatch }
+
+  {en
+     Controls of a closed dialog must not stay in the lists
+  }
+  TMobileFreeWatch = class(TComponent)
+  protected
+    procedure Notification(AComponent: TComponent; Operation: TOperation); override;
+  end;
+
   { TMobileProgressStrip }
 
   {en
@@ -208,6 +218,7 @@ var
   AutoSizedCards: TFPList = nil;
   LateCards: TFPList = nil;
   ButtonGrids: TFPList = nil;
+  FreeWatch: TMobileFreeWatch = nil;
   LayoutHelper: TLayoutHelper = nil;
   TestCommandQueued: Boolean = False;
 
@@ -1085,11 +1096,7 @@ begin
       H:= Max(H, AHeight);
     end;
   H:= Max(H, MobilePx(40));
-  // The only button takes the whole line
-  if ACount = 1 then
-    AWidth:= Max(1, AControl.ClientWidth - AGap * 2)
-  else
-    AWidth:= Max(1, (AControl.ClientWidth - AGap * 3) div 2);
+  AWidth:= Max(1, (AControl.ClientWidth - AGap * 3) div 2);
   N:= 0;
   for I:= 0 to AControl.ControlCount - 1 do
   begin
@@ -1099,6 +1106,9 @@ begin
     AButton.AutoSize:= False;
     AButton.Constraints.MinWidth:= 0;
     AButton.Constraints.MaxWidth:= 0;
+    // The last one without a neighbour takes the whole line
+    if (N = ACount - 1) and (N mod 2 = 0) then
+      AWidth:= Max(1, AControl.ClientWidth - AGap * 2);
     AButton.SetBounds(AGap + (N mod 2) * (AWidth + AGap), AGap + (N div 2) * (H + AGap), AWidth, H);
     Inc(N);
   end;
@@ -1126,7 +1136,11 @@ begin
   begin
     // The buttons are placed by LayoutButtonGrid
     AControl.ChildSizing.Layout:= cclNone;
-    if ButtonGrids.IndexOf(AControl) < 0 then ButtonGrids.Add(AControl);
+    if ButtonGrids.IndexOf(AControl) < 0 then
+    begin
+      ButtonGrids.Add(AControl);
+      AControl.FreeNotification(FreeWatch);
+    end;
     LayoutButtonGrid(AControl);
   end;
 end;
@@ -1256,6 +1270,16 @@ end;
 var
   CardResizing: Boolean = False;
 
+procedure TMobileFreeWatch.Notification(AComponent: TComponent; Operation: TOperation);
+begin
+  inherited Notification(AComponent, Operation);
+  if Operation = opRemove then
+  begin
+    if Assigned(ButtonGrids) then ButtonGrids.Remove(AComponent);
+    if Assigned(AutoSizedCards) then AutoSizedCards.Remove(AComponent);
+  end;
+end;
+
 procedure TLayoutHelper.LateCardResize(Data: PtrInt);
 var
   I: Integer;
@@ -1354,7 +1378,10 @@ begin
   AForm.Anchors:= [akLeft, akTop];
   // The size is computed for the width of the phone, not for the desktop
   if AForm.AutoSize and (AutoSizedCards.IndexOf(AForm) < 0) then
+  begin
     AutoSizedCards.Add(AForm);
+    AForm.FreeNotification(FreeWatch);
+  end;
   AForm.AutoSize:= False;
   AForm.Width:= AWidth;
   // Moving the window into the main one closes its own window, which
@@ -2099,6 +2126,7 @@ initialization
   AutoSizedCards:= TFPList.Create;
   LateCards:= TFPList.Create;
   ButtonGrids:= TFPList.Create;
+  FreeWatch:= TMobileFreeWatch.Create(nil);
   LayoutHelper:= TLayoutHelper.Create;
   Screen.AddHandlerFormVisibleChanged(@LayoutHelper.FormVisibleChanged);
   Screen.AddHandlerFormAdded(@LayoutHelper.FormAdded);
@@ -2110,6 +2138,7 @@ finalization
     Screen.RemoveHandlerFormAdded(@LayoutHelper.FormAdded);
   end;
   FreeAndNil(LayoutHelper);
+  FreeAndNil(FreeWatch);
   FreeAndNil(AutoSizedCards);
   FreeAndNil(LateCards);
   FreeAndNil(ButtonGrids);

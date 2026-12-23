@@ -20,9 +20,11 @@ type
   public
     ActionHandler: procedure(Tag: PtrInt) of object;
     Escape: Integer;
+    CopyText: String;
     iSelected: Integer;
     procedure ButtonClick(Sender:TObject);
     procedure ButtonOtherClick(Sender:TObject);
+    procedure ButtonCopyClick(Sender:TObject);
     procedure MouseUpEvent(Sender: TObject; Button: TMouseButton;
                              Shift: TShiftState; X, Y: Integer);
   end;
@@ -33,7 +35,7 @@ implementation
 {$R *.lfm}
 
 uses
-  LCLType, LazUTF8, Clipbrd;
+  LCLType, LazUTF8, Clipbrd, uLng;
 
 procedure TfrmMsg.FormCreate(Sender: TObject);
 begin
@@ -113,6 +115,16 @@ begin
     iSelected:= Escape;
     Close;
   end;
+end;
+
+procedure TfrmMsg.ButtonCopyClick(Sender: TObject);
+begin
+  // The message stays open
+  if Length(CopyText) > 0 then
+    Clipboard.AsText:= CopyText
+  else
+    Clipboard.AsText:= lblMsg.Caption;
+  TButton(Sender).Caption:= rsMobileCopied;
 end;
 
 procedure TfrmMsg.ButtonOtherClick(Sender: TObject);

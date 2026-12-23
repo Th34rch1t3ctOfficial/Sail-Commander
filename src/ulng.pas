@@ -270,6 +270,7 @@ resourcestring
   rsMobileMarkUnselect = 'Unselect';
   rsMobileMarkInvert = 'Invert selection';
   rsMobileEditCopy = 'Copy';
+  rsMobileCopied = 'Copied';
   rsMobileEditCut = 'Cut';
   rsMobileEditPaste = 'Paste';
   rsMobileEditSelectAll = 'Select all';

@@ -117,7 +117,7 @@ function MsgTest:TMyMsgResult;
 
 function MsgChoiceBox(const Message: String; Buttons: TDynamicStringArray; BtnDef, BtnEsc: Integer): Integer; overload;
 function MsgChoiceBox(const Message, ACaption: String; Buttons: TDynamicStringArray; BtnDef, BtnEsc: Integer): Integer; overload;
-function MsgChoiceBox(const Message, ACaption: String; DlgType: TMsgDlgType; Buttons: TDynamicStringArray; BtnDef, BtnEsc: Integer): Integer; overload;
+function MsgChoiceBox(const Message, ACaption: String; DlgType: TMsgDlgType; Buttons: TDynamicStringArray; BtnDef, BtnEsc: Integer; const ACopyText: String = ''): Integer; overload;
 function MsgChoiceBox(Thread: TThread; const Message: String; Buttons: TDynamicStringArray; BtnDef, BtnEsc: Integer): Integer; overload;
 function MsgChoiceBox(Thread: TThread; const Message, ACaption: String; Buttons: TDynamicStringArray; BtnDef, BtnEsc: Integer): Integer; overload;
 
@@ -141,7 +141,7 @@ implementation
 
 uses
   LCLIntf, SysUtils, StdCtrls, Graphics, Math, typinfo, Menus,
-  fMsg, uLng, Buttons, Controls, uLog, uGlobs, uDebug;
+  fMsg, uLng, uMobile, Buttons, Controls, uLog, uGlobs, uDebug;
 
 const
   cMsgName = 'Double Commander';
@@ -355,6 +355,21 @@ begin
           else
             TabOrder:= (-2-Tag+(iCount+1)-iIndexDefault) mod (iCount+1);
         end;
+    end;
+  end;
+
+  // There is no keyboard to copy the message on a phone, a button does it
+  if gMobileMode and (Length(Buttons) = 1) and (Buttons[Low(Buttons)] = msmbOK) then
+  begin
+    with TButton.Create(frmMsg) do
+    begin
+      AutoSize:= True;
+      Caption:= rsMobileEditCopy;
+      Parent:= frmMsg.pnlButtons;
+      Constraints.MinWidth:= MinButtonWidth;
+      OnClick:= frmMsg.ButtonCopyClick;
+      // On the left of the OK button
+      frmMsg.pnlButtons.SetControlIndex(frmMsg.pnlButtons.Controls[frmMsg.pnlButtons.ControlCount - 1], 0);
     end;
   end;
 
@@ -815,7 +830,7 @@ begin
   Result:= MsgChoiceBox(Message, ACaption, mtCustom, Buttons, BtnDef, BtnEsc);
 end;
 
-function MsgChoiceBox(const Message, ACaption: String; DlgType: TMsgDlgType; Buttons: TDynamicStringArray; BtnDef, BtnEsc: Integer): Integer;
+function MsgChoiceBox(const Message, ACaption: String; DlgType: TMsgDlgType; Buttons: TDynamicStringArray; BtnDef, BtnEsc: Integer; const ACopyText: String = ''): Integer;
 const
   cButtonSpace = 8;
 var
@@ -855,6 +870,19 @@ begin
         MinButtonWidth:= CaptionWidth + cButtonSpace;
     end;
     iCount:= Length(Buttons);
+
+    if Length(ACopyText) > 0 then
+    begin
+      frmMsg.CopyText:= ACopyText;
+      with TButton.Create(frmMsg) do
+      begin
+        AutoSize:= True;
+        Caption:= rsMobileEditCopy;
+        Parent:= frmMsg.pnlButtons;
+        Constraints.MinWidth:= MinButtonWidth;
+        OnClick:= frmMsg.ButtonCopyClick;
+      end;
+    end;
 
     // Add all buttons
     for Index:= Low(Buttons) to High(Buttons) do
