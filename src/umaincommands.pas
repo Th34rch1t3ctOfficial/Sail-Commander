@@ -394,7 +394,7 @@ type
 
 implementation
 
-uses uMobile, uMobileUI, fOptionsPluginsBase, fOptionsPluginsDSX, fOptionsPluginsWCX,
+uses uMobile, uMobileUI, uMobileTools, fOptionsPluginsBase, fOptionsPluginsDSX, fOptionsPluginsWCX,
      fOptionsPluginsWDX, fOptionsPluginsWFX, fOptionsPluginsWLX, uFlatViewFileSource,
      uFindFiles, Forms, Controls, Dialogs, Clipbrd, strutils, LCLProc, HelpIntfs, DCStringHashListUtf8,
      dmHelpManager, typinfo, fMain, fPackDlg, fMkDir, DCDateTimeUtils, KASToolBar, KASToolItems,
@@ -1099,6 +1099,11 @@ end;
 
 procedure TMainCommands.cm_CopyFullNamesToClip(const Params: array of string);
 begin
+  if gMobileMode and (Length(Params) = 0) then
+  begin
+    MobileCopyNames(frmMain.ActiveFrame);
+    Exit;
+  end;
   DoCopySelectedFileNamesToClipboard(frmMain.ActiveFrame, cfntcPathAndFileNames, Params);
 end;
 
@@ -3624,6 +3629,11 @@ end;
 
 procedure TMainCommands.cm_SyncDirs(const Params: array of string);
 begin
+  if gMobileMode then
+  begin
+    MobileSyncDirs(frmMain.FrameLeft, frmMain.FrameRight);
+    Exit;
+  end;
   ShowSyncDirsDlg(frmMain.FrameLeft, frmMain.FrameRight);
 end;
 
@@ -3905,7 +3915,9 @@ begin
     aFiles:= ActiveFrame.CloneSelectedOrActiveFiles;
     if Assigned(aFiles) then
       try
-        if aFiles.Count > 0 then
+        if (aFiles.Count > 0) and gMobileMode then
+          MobileMultiRename(ActiveFrame, aFiles)
+        else if aFiles.Count > 0 then
         begin
           for Param in Params do
             if GetParamValue(Param, 'preset', sValue) then
@@ -3913,6 +3925,8 @@ begin
 
           ShowMultiRenameForm(ActiveFrame.FileSource, aFiles, sPresetToLoad)
         end
+        else if gMobileMode then
+          MobileShowToast(rsMobileMarkFirst)
         else
           msgWarning(rsMsgNoFilesSelected);
       finally

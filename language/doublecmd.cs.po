@@ -8369,7 +8369,7 @@ msgstr "Zkomprimovat soubory"
 
 #: tfrmpackdlg.cbcreateseparatearchives.caption
 msgid "C&reate separate archives, one per selected file/dir"
-msgstr "Vytvořit samostatný archív pro každý vybraný soubor/složku"
+msgstr "Každý soubor/složku zvlášť"
 
 #: tfrmpackdlg.cbcreatesfx.caption
 msgid "Create self e&xtracting archive"
@@ -11556,8 +11556,8 @@ msgid "Light -> Dark"
 msgstr "Světlé -> Tmavé"
 
 #: ulng.rsmobilemenuhelp
-msgid "Help (html)"
-msgstr "Nápověda (html)"
+msgid "Help"
+msgstr "Nápověda"
 
 #: ulng.rsmobilesettings
 msgid "Settings"
@@ -12058,6 +12058,311 @@ msgstr "Tady tato funkce není"
 msgctxt "ulng.rsmobiletrashfind"
 msgid "Name in the trash:"
 msgstr "Název v koši:"
+
+#: ulng.rsmobilerenametitle
+msgctxt "ulng.rsmobilerenametitle"
+msgid "Rename more files"
+msgstr "Hromadné přejmenování"
+
+#: ulng.rsmobilerenamename
+msgctxt "ulng.rsmobilerenamename"
+msgid "New name"
+msgstr "Nový název"
+
+#: ulng.rsmobilerenameoriginal
+msgctxt "ulng.rsmobilerenameoriginal"
+msgid "Original"
+msgstr "Původní"
+
+#: ulng.rsmobilerenamenumber
+msgctxt "ulng.rsmobilerenamenumber"
+msgid "Number"
+msgstr "Číslo"
+
+#: ulng.rsmobilerenamedate
+msgctxt "ulng.rsmobilerenamedate"
+msgid "Date"
+msgstr "Datum"
+
+#: ulng.rsmobilerenametime
+msgctxt "ulng.rsmobilerenametime"
+msgid "Time"
+msgstr "Čas"
+
+#: ulng.rsmobilerenamefind
+msgctxt "ulng.rsmobilerenamefind"
+msgid "Find in the name"
+msgstr "Najít v názvu"
+
+#: ulng.rsmobilerenamereplace
+msgctxt "ulng.rsmobilerenamereplace"
+msgid "Replace with"
+msgstr "Nahradit za"
+
+#: ulng.rsmobilerenamenothing
+msgctxt "ulng.rsmobilerenamenothing"
+msgid "nothing"
+msgstr "nic"
+
+#: ulng.rsmobilerenameletters
+msgctxt "ulng.rsmobilerenameletters"
+msgid "Letters"
+msgstr "Písmena"
+
+#: ulng.rsmobilerenamekeep
+msgctxt "ulng.rsmobilerenamekeep"
+msgid "No change"
+msgstr "Beze změny"
+
+#: ulng.rsmobilerenamelower
+msgctxt "ulng.rsmobilerenamelower"
+msgid "small"
+msgstr "malá"
+
+#: ulng.rsmobilerenameupper
+msgctxt "ulng.rsmobilerenameupper"
+msgid "BIG"
+msgstr "VELKÁ"
+
+#: ulng.rsmobilerenamefirst
+msgctxt "ulng.rsmobilerenamefirst"
+msgid "First big"
+msgstr "První velké"
+
+#: ulng.rsmobilerenameresult
+msgctxt "ulng.rsmobilerenameresult"
+msgid "How it ends (files: %d)"
+msgstr "Jak to dopadne (souborů: %d)"
+
+#: ulng.rsmobilerenamebad
+msgctxt "ulng.rsmobilerenamebad"
+msgid "Red names can not be used, they repeat or exist already"
+msgstr "Červené názvy nejdou použít, opakují se nebo už existují"
+
+#: ulng.rsmobilerenamestart
+msgctxt "ulng.rsmobilerenamestart"
+msgid "Rename"
+msgstr "Přejmenovat"
+
+#: ulng.rsmobilerenamedone
+msgctxt "ulng.rsmobilerenamedone"
+msgid "Renamed: %d"
+msgstr "Přejmenováno: %d"
+
+#: ulng.rsmobilesynctitle
+msgctxt "ulng.rsmobilesynctitle"
+msgid "Synchronize folders"
+msgstr "Synchronizace složek"
+
+#: ulng.rsmobilesyncleft
+msgctxt "ulng.rsmobilesyncleft"
+msgid "Left panel"
+msgstr "Levý panel"
+
+#: ulng.rsmobilesyncright
+msgctxt "ulng.rsmobilesyncright"
+msgid "Right panel"
+msgstr "Pravý panel"
+
+#: ulng.rsmobilesyncwhat
+msgctxt "ulng.rsmobilesyncwhat"
+msgid "What should be done"
+msgstr "Co se má stát"
+
+#: ulng.rsmobilesynctoright
+msgctxt "ulng.rsmobilesynctoright"
+msgid "Back up to the right"
+msgstr "Zálohovat doprava"
+
+#: ulng.rsmobilesynctorighthint
+msgctxt "ulng.rsmobilesynctorighthint"
+msgid "new and changed files from left to right"
+msgstr "nové a změněné soubory zleva doprava"
+
+#: ulng.rsmobilesynctoleft
+msgctxt "ulng.rsmobilesynctoleft"
+msgid "Back up to the left"
+msgstr "Zálohovat doleva"
+
+#: ulng.rsmobilesynctolefthint
+msgctxt "ulng.rsmobilesynctolefthint"
+msgid "new and changed files from right to left"
+msgstr "nové a změněné soubory zprava doleva"
+
+#: ulng.rsmobilesyncboth
+msgctxt "ulng.rsmobilesyncboth"
+msgid "Make both sides equal"
+msgstr "Srovnat obě strany"
+
+#: ulng.rsmobilesyncbothhint
+msgctxt "ulng.rsmobilesyncbothhint"
+msgid "the newer file will be everywhere"
+msgstr "všude bude vždy novější soubor"
+
+#: ulng.rsmobilesyncoptions
+msgctxt "ulng.rsmobilesyncoptions"
+msgid "Options"
+msgstr "Možnosti"
+
+#: ulng.rsmobilesyncdeep
+msgctxt "ulng.rsmobilesyncdeep"
+msgid "With subfolders"
+msgstr "Včetně podsložek"
+
+#: ulng.rsmobilesynccontents
+msgctxt "ulng.rsmobilesynccontents"
+msgid "Compare also contents of files"
+msgstr "Porovnat i obsah souborů"
+
+#: ulng.rsmobilesynccontentshint
+msgctxt "ulng.rsmobilesynccontentshint"
+msgid "more accurate, but slower"
+msgstr "přesnější, ale pomalejší"
+
+#: ulng.rsmobilesyncdeleteleft
+msgctxt "ulng.rsmobilesyncdeleteleft"
+msgid "Delete what is not at the left side"
+msgstr "Smazat, co vlevo už není"
+
+#: ulng.rsmobilesyncdeleteright
+msgctxt "ulng.rsmobilesyncdeleteright"
+msgid "Delete what is not at the right side"
+msgstr "Smazat, co vpravo už není"
+
+#: ulng.rsmobilesyncdeletehint
+msgctxt "ulng.rsmobilesyncdeletehint"
+msgid "otherwise nothing is ever deleted"
+msgstr "jinak se nikdy nic nemaže"
+
+#: ulng.rsmobilesynccompare
+msgctxt "ulng.rsmobilesynccompare"
+msgid "Compare"
+msgstr "Porovnat"
+
+#: ulng.rsmobilesynccomparing
+msgctxt "ulng.rsmobilesynccomparing"
+msgid "Comparing..."
+msgstr "Porovnávám…"
+
+#: ulng.rsmobilesyncskipped
+msgctxt "ulng.rsmobilesyncskipped"
+msgid "skipped"
+msgstr "vynecháno"
+
+#: ulng.rsmobilesyncdeleted
+msgctxt "ulng.rsmobilesyncdeleted"
+msgid "will be deleted"
+msgstr "bude smazáno"
+
+#: ulng.rsmobilesyncnewfolder
+msgctxt "ulng.rsmobilesyncnewfolder"
+msgid "new folder"
+msgstr "nová složka"
+
+#: ulng.rsmobilesyncnew
+msgctxt "ulng.rsmobilesyncnew"
+msgid "new"
+msgstr "nový"
+
+#: ulng.rsmobilesyncleftnewer
+msgctxt "ulng.rsmobilesyncleftnewer"
+msgid "left is newer"
+msgstr "vlevo novější"
+
+#: ulng.rsmobilesyncrightnewer
+msgctxt "ulng.rsmobilesyncrightnewer"
+msgid "right is newer"
+msgstr "vpravo novější"
+
+#: ulng.rsmobilesyncother
+msgctxt "ulng.rsmobilesyncother"
+msgid "different"
+msgstr "liší se"
+
+#: ulng.rsmobilesyncnothing
+msgctxt "ulng.rsmobilesyncnothing"
+msgid "Both folders are the same"
+msgstr "Obě složky jsou stejné"
+
+#: ulng.rsmobilesynchint
+msgctxt "ulng.rsmobilesynchint"
+msgid "a tap on the arrow changes the direction or skips the file"
+msgstr "klepnutím na šipku změníš směr nebo soubor vynecháš"
+
+#: ulng.rsmobilesyncall
+msgctxt "ulng.rsmobilesyncall"
+msgid "All"
+msgstr "Vše"
+
+#: ulng.rsmobilesyncskip
+msgctxt "ulng.rsmobilesyncskip"
+msgid "Skip"
+msgstr "Vynechat"
+
+#: ulng.rsmobilesyncsame
+msgctxt "ulng.rsmobilesyncsame"
+msgid "Same"
+msgstr "Stejné"
+
+#: ulng.rsmobilesyncstart
+msgctxt "ulng.rsmobilesyncstart"
+msgid "Synchronize"
+msgstr "Synchronizovat"
+
+#: ulng.rsmobilesyncdeleteask
+msgctxt "ulng.rsmobilesyncdeleteask"
+msgid "Items to be deleted: %d. Continue?"
+msgstr "Smaže se položek: %d. Pokračovat?"
+
+#: ulng.rsmobilesynconlyfolders
+msgctxt "ulng.rsmobilesynconlyfolders"
+msgid "Open an ordinary folder in both panels first."
+msgstr "Nejdřív otevři v obou panelech obyčejnou složku."
+
+#: ulng.rsmobilesyncsamefolder
+msgctxt "ulng.rsmobilesyncsamefolder"
+msgid "Both panels show the same folder or one is inside the other. Open two different folders."
+msgstr "V obou panelech je stejná složka, nebo je jedna uvnitř druhé. Otevři dvě různé složky."
+
+#: ulng.rsmobilecopyastext
+msgctxt "ulng.rsmobilecopyastext"
+msgid "Copy as text (files: %d)"
+msgstr "Zkopírovat jako text (souborů: %d)"
+
+#: ulng.rsmobilecopypaths
+msgctxt "ulng.rsmobilecopypaths"
+msgid "Names with the path"
+msgstr "Názvy s cestou"
+
+#: ulng.rsmobilecopynames
+msgctxt "ulng.rsmobilecopynames"
+msgid "Names only"
+msgstr "Jen názvy"
+
+#: ulng.rsmobilecopyfolder
+msgctxt "ulng.rsmobilecopyfolder"
+msgid "Path of the folder only"
+msgstr "Jen cesta složky"
+
+#: ulng.rsmobilecopytext
+msgctxt "ulng.rsmobilecopytext"
+msgid "Copy as text"
+msgstr "Zkopírovat jako text"
+
+#: ulng.rsmobilemarkfirst
+msgctxt "ulng.rsmobilemarkfirst"
+msgid "Mark the files first"
+msgstr "Nejdřív označ soubory"
+
+#: ulng.rsmobilecannotread
+msgctxt "ulng.rsmobilecannotread"
+msgid "%s can not open this file. Sailfish OS lets the application see only some folders and this file is somewhere else. No Android application for this type of files was found."
+msgstr "%s tento soubor neotevře. Sailfish OS dovolí aplikaci vidět jen některé složky a tento soubor je jinde. Androidí aplikace, která by takový soubor otevřela, tu není."
+
+#: ulng.rsmobilegalleryrefuses
+msgctxt "ulng.rsmobilegalleryrefuses"
+msgid "The Gallery of Sailfish OS does not open a photo sent by another application. It shows only photos which it finds itself. No Android application for photos was found."
+msgstr "Galerie v Sailfish OS neotevře fotku poslanou z jiné aplikace. Ukazuje jen fotky, které si sama najde. Androidí aplikace na fotky tu není."
 
 #: ulng.rsmobilecopied
 msgctxt "ulng.rsmobilecopied"

@@ -1,0 +1,36 @@
+SAIL COMMANDER – HELP
+
+PANELS
+There are two panels, the left one and the right one. Files are always copied and moved from the panel you see to the other one.
+- Swipe left or right to switch the panels.
+- The arrow at the top of the side bar does the same.
+- The house shows places: phone memory, cards, servers, bookmarks, trash.
+
+FILES
+- A tap on a name opens the file or the folder.
+- A tap on an icon marks the file. The star marks more files.
+- A long press shows a menu: open with, delete, rename and others.
+- Sailfish OS does not let every application see all folders. When a system application can not open a file, an Android one is used.
+
+SIDE BAR
+  >    the other panel
+  ~    home folder
+  ..   one folder up
+  /    root folder
+  *    marking of files
+  three long arrows   the same folder opens in the other panel
+
+TOP BAR
+View, tree, back, forward, mark, pack, unpack, search, sort. The orange arrows uncover more tools:
+- Rename more files: mark the files and build the new name with the buttons Original, Number, Date and Time. The result is shown below.
+- Synchronize folders: compares the folders in both panels and copies only what is missing or newer. Nothing is deleted without your consent.
+- Copy names: puts the names or paths to the clipboard.
+
+BOTTOM BAR
+Edit, Copy, Move, New folder, Delete.
+
+TRASH
+Deleted files go to the trash. A long press on a file in the trash restores it or deletes it for good.
+
+SERVERS (FTP, SFTP)
+Tap Servers in the places and add a connection. A long press edits it.

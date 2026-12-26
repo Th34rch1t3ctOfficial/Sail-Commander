@@ -57,7 +57,7 @@ uses
   {$ELSE}
   HelpIntfs,
   {$ENDIF}
-  uGlobsPaths, uGlobs, DCStrUtils, DCOSUtils, StrUtils, DCClassesUtf8;
+  uGlobsPaths, uGlobs, DCStrUtils, DCOSUtils, StrUtils, DCClassesUtf8, uMobile, uShowForm;
 
 {$IF DEFINED(MSWINDOWS)}
 procedure OpenURLWithAnchor(URL: String);
@@ -87,7 +87,18 @@ begin
   OpenURLWithAnchor(dmHelpMgr.HTMLHelpDatabase.BaseURL + Keyword);
 end;
 {$ELSE}
+var
+  AFileName: String;
 begin
+  if gMobileMode then
+  begin
+    // No web browser, the short help is shown in the own window
+    AFileName:= gpExePath + 'doc' + PathDelim + 'help.' + Copy(ExtractDelimited(2, ExtractFileName(gPOFileName), ['.']), 1, 2) + '.txt';
+    if not mbFileExists(AFileName) then
+      AFileName:= gpExePath + 'doc' + PathDelim + 'help.en.txt';
+    ShowEditorByGlob(AFileName);
+    Exit;
+  end;
   ShowHelpOrErrorForKeyword('', Keyword);
 end;
 {$ENDIF}

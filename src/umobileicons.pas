@@ -49,6 +49,11 @@ function MobileEditBookmark(var AName, AIcon: String): Boolean;
 }
 function MobileAppIconFile(const AName: String): String;
 
+{en
+   Changes the size of an icon, the old bitmap is freed
+}
+function SmoothIcon(ABitmap: TBitmap; ASize: Integer): TBitmap;
+
 implementation
 
 uses
@@ -69,6 +74,7 @@ type
   TMobileIconGrid = class(TCustomControl)
   private
     FNames: TStringList;     // Objects are loaded icons
+    FPrints: TStringList;    // What the loaded icons look like
     FOffset, FDownY, FDownOffset: Integer;
     FLastY, FSpeed: Integer;
     FDown, FDragging: Boolean;
@@ -148,6 +154,157 @@ begin
   end;
 end;
 
+{en
+   Every point is the average of the points under it, so small lines of
+   a big icon do not make a mesh. The old bitmap is freed.
+}
+function SmoothIcon(ABitmap: TBitmap; ASize: Integer): TBitmap;
+var
+  AScale, AStep: Double;
+  ASource, ATarget: TLazIntfImage;
+  X, Y, I, J, W, H, N, AX, AY: Integer;
+  APixel: TFPColor;
+  R, G, B, A: Double;
+begin
+  Result:= ABitmap;
+  if (ABitmap.Width = 0) or (ABitmap.Height = 0) then Exit;
+  ASource:= ABitmap.CreateIntfImage;
+  try
+    ATarget:= TLazIntfImage.Create(0, 0, [riqfRGB, riqfAlpha]);
+    try
+      ATarget.SetSize(ASize, ASize);
+      AScale:= Max(ASource.Width, ASource.Height) / ASize;
+      W:= Max(1, Round(ASource.Width / AScale));
+      H:= Max(1, Round(ASource.Height / AScale));
+      // Samples of one point in every direction
+      N:= Max(2, Ceil(AScale) * 2);
+      AStep:= AScale / N;
+      for Y:= 0 to ASize - 1 do
+        for X:= 0 to ASize - 1 do
+        begin
+          R:= 0; G:= 0; B:= 0; A:= 0;
+          for J:= 0 to N - 1 do
+          begin
+            AY:= Floor((Y - (ASize - H) div 2) * AScale + (J + 0.5) * AStep);
+            if (AY < 0) or (AY >= ASource.Height) then Continue;
+            for I:= 0 to N - 1 do
+            begin
+              AX:= Floor((X - (ASize - W) div 2) * AScale + (I + 0.5) * AStep);
+              if (AX < 0) or (AX >= ASource.Width) then Continue;
+              APixel:= ASource.Colors[AX, AY];
+              R:= R + APixel.Red * (APixel.Alpha / 65535);
+              G:= G + APixel.Green * (APixel.Alpha / 65535);
+              B:= B + APixel.Blue * (APixel.Alpha / 65535);
+              A:= A + APixel.Alpha / 65535;
+            end;
+          end;
+          if A > 0 then
+            APixel:= FPColor(Round(R / A), Round(G / A), Round(B / A), Round(A / (N * N) * 65535))
+          else
+            APixel:= FPColor(0, 0, 0, 0);
+          ATarget.Colors[X, Y]:= APixel;
+        end;
+      Result:= TBitmap.Create;
+      Result.LoadFromIntfImage(ATarget);
+      ABitmap.Free;
+    finally
+      ATarget.Free;
+    end;
+  finally
+    ASource.Free;
+  end;
+end;
+
+{en
+   Black icons would not be seen on a dark page and white ones on a light one,
+   they get the color of a text
+}
+procedure FixDark(ABitmap: TBitmap);
+var
+  X, Y, ALight, ABack: Integer;
+  APixel: TFPColor;
+  AImage: TLazIntfImage;
+begin
+  if ABitmap = nil then Exit;
+  ABack:= (Red(ColorToRGB(clWindow)) + Green(ColorToRGB(clWindow)) + Blue(ColorToRGB(clWindow))) div 3;
+  AImage:= ABitmap.CreateIntfImage;
+  try
+    for Y:= 0 to AImage.Height - 1 do
+      for X:= 0 to AImage.Width - 1 do
+      begin
+        APixel:= AImage.Colors[X, Y];
+        if APixel.Alpha < $4000 then Continue;
+        ALight:= Max(APixel.Red, Max(APixel.Green, APixel.Blue)) shr 8;
+        if (ABack < 128) and (ALight > 70) then Exit;
+        ALight:= Min(APixel.Red, Min(APixel.Green, APixel.Blue)) shr 8;
+        if (ABack >= 128) and (ALight < 215) then Exit;
+      end;
+  finally
+    AImage.Free;
+  end;
+  PaintMono(ABitmap, clWindowText);
+end;
+
+{en
+   The same picture with other details has almost the same print
+   @returns(@false when the icon is only a filled square or nothing)
+}
+function IconPrint(ABitmap: TBitmap; out APrint: String): Boolean;
+const
+  CELLS = 10;
+var
+  X, Y: Integer;
+  AColor: TFPColor;
+  AImage: TLazIntfImage;
+  ASum: array[0..CELLS * CELLS - 1] of record R, G, B, N: Integer; end;
+  AFilled: Integer = 0;
+begin
+  APrint:= EmptyStr;
+  FillChar(ASum, SizeOf(ASum), 0);
+  AImage:= ABitmap.CreateIntfImage;
+  try
+    for Y:= 0 to AImage.Height - 1 do
+      for X:= 0 to AImage.Width - 1 do
+      begin
+        AColor:= AImage.Colors[X, Y];
+        with ASum[(Y * CELLS div AImage.Height) * CELLS + X * CELLS div AImage.Width] do
+        begin
+          Inc(N);
+          if AColor.Alpha < $8000 then Continue;
+          R:= R + AColor.Red shr 8;
+          G:= G + AColor.Green shr 8;
+          B:= B + AColor.Blue shr 8;
+          Inc(AFilled);
+        end;
+      end;
+  finally
+    AImage.Free;
+  end;
+  for X:= 0 to High(ASum) do
+    with ASum[X] do
+      APrint:= APrint + Chr(R div Max(1, N)) + Chr(G div Max(1, N)) + Chr(B div Max(1, N));
+  Result:= AFilled > ABitmap.Width * ABitmap.Height div 200;
+  // One color in the whole area
+  if Result and (AFilled > ABitmap.Width * ABitmap.Height * 9 div 10) then
+  begin
+    Result:= False;
+    for X:= 1 to High(ASum) do
+      if (Abs(Ord(APrint[X * 3 + 1]) - Ord(APrint[1])) > 12) or
+         (Abs(Ord(APrint[X * 3 + 2]) - Ord(APrint[2])) > 12) or
+         (Abs(Ord(APrint[X * 3 + 3]) - Ord(APrint[3])) > 12) then Exit(True);
+  end;
+end;
+
+function SamePrint(const A, B: String): Boolean;
+var
+  I: Integer;
+  ADifference: Integer = 0;
+begin
+  for I:= 1 to Min(Length(A), Length(B)) do
+    ADifference:= ADifference + Abs(Ord(A[I]) - Ord(B[I]));
+  Result:= ADifference < Length(A) * 4;
+end;
+
 function LoadIcon(const AIcon: String; ASize: Integer): TBitmap;
 begin
   Result:= nil;
@@ -160,7 +317,8 @@ begin
   else
     Result:= PixMapManager.GetThemeIcon(AIcon, 96);
   if Assigned(Result) and ((Result.Width <> ASize) or (Result.Height <> ASize)) then
-    Result:= StretchBitmap(Result, ASize, clNone, True);
+    Result:= SmoothIcon(Result, ASize);
+  FixDark(Result);
 end;
 
 function MobileNamedIcon(const AIcon: String; ASize: Integer): TBitmap;
@@ -277,6 +435,7 @@ begin
   DoubleBuffered:= True;
   FNames:= TStringList.Create;
   FNames.OwnsObjects:= True;
+  FPrints:= TStringList.Create;
   tmMove:= TTimer.Create(Self);
   tmMove.Enabled:= False;
   tmMove.Interval:= 15;
@@ -286,6 +445,7 @@ end;
 destructor TMobileIconGrid.Destroy;
 begin
   FNames.Free;
+  FPrints.Free;
   inherited Destroy;
 end;
 
@@ -293,6 +453,7 @@ procedure TMobileIconGrid.Assign(AList: TStrings);
 begin
   tmMove.Enabled:= False;
   FNames.Clear;
+  FPrints.Clear;
   FNames.AddStrings(AList);
   FOffset:= 0;
   Invalidate;
@@ -329,7 +490,18 @@ begin
 end;
 
 procedure TMobileIconGrid.Paint;
+
+  function IsKnown(const APrint: String): Boolean;
+  var
+    J: Integer;
+  begin
+    for J:= 0 to FPrints.Count - 1 do
+      if SamePrint(FPrints[J], APrint) then Exit(True);
+    Result:= False;
+  end;
+
 var
+  APrint: String;
   I, X, Y, ACell, AColumns, ASize: Integer;
 begin
   ACell:= CellSize;
@@ -339,13 +511,26 @@ begin
   Canvas.Brush.Color:= clWindow;
   Canvas.FillRect(ClientRect);
   // Only the visible icons are loaded
-  for I:= (FOffset div ACell) * AColumns to FNames.Count - 1 do
+  I:= (FOffset div ACell) * AColumns - 1;
+  while I < FNames.Count - 1 do
   begin
+    Inc(I);
     X:= (I mod AColumns) * ACell;
     Y:= (I div AColumns) * ACell - FOffset;
     if Y >= ClientHeight then Break;
     if FNames.Objects[I] = nil then
+    begin
       FNames.Objects[I]:= MobileNamedIcon(FNames[I], ASize);
+      // Empty squares and the same pictures are left out
+      if not IconPrint(TBitmap(FNames.Objects[I]), APrint) or IsKnown(APrint) then
+      begin
+        // The picture is freed with the name
+        FNames.Delete(I);
+        Dec(I);
+        Continue;
+      end;
+      FPrints.Add(APrint);
+    end;
     if FNames[I] = FCurrent then
     begin
       Canvas.Pen.Color:= clHighlight;

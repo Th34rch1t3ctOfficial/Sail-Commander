@@ -43,7 +43,8 @@ procedure MobileShowMenuItems(ARoot: TMenuItem; X, Y: Integer);
 {en
    Shows texts as a menu and waits for the choice, returns -1 without a choice
 }
-function MobileChooseItem(AItems: TStrings; AIndex, X, Y, AMinWidth: Integer): Integer;
+function MobileChooseItem(AItems: TStrings; AIndex, X, Y, AMinWidth: Integer;
+                          const ACaption: String = ''): Integer;
 {en
    Closes the opened menu, nothing is chosen
 }
@@ -248,6 +249,7 @@ type
     FDone: Boolean;
     FLongPress: Boolean;
     FMinWidth: Integer;
+    FCaption: String;
     procedure RowLongPress(Sender: TObject; AIndex: Integer);
     procedure Fill;
     procedure Place;
@@ -608,7 +610,7 @@ end;
 procedure TMobileList.Paint;
 var
   R: TRect;
-  I, N, ATop, AHeight, AMargin, ABox, ALine: Integer;
+  I, N, ATop, AHeight, AMargin, ABox, ALine, ALineTop, ASubTop: Integer;
   ABack, AText, AAccent, ADim: TColor;
 begin
   if FCard then
@@ -677,10 +679,21 @@ begin
             if Length(Subtitle) = 0 then
               Canvas.TextOut(AMargin, R.Top + (AHeight - Canvas.TextHeight('Wg')) div 2, Title)
             else begin
-              Canvas.TextOut(AMargin, R.Top + MobilePx(8), Title);
+              // Both lines together are in the middle
+              ALineTop:= Canvas.TextHeight('Wg');
+              Canvas.Font.Height:= -Max(8, (ALine * 2) div 3);
+              ASubTop:= Canvas.TextHeight('Wg');
+              Canvas.Font.Assign(Font);
+              if Enabled then
+                Canvas.Font.Color:= AText
+              else
+                Canvas.Font.Color:= ADim;
+              ALineTop:= R.Top + Max(0, (AHeight - ALineTop - ASubTop) div 2);
+              Canvas.TextOut(AMargin, ALineTop, Title);
+              ALineTop:= ALineTop + Canvas.TextHeight('Wg');
               Canvas.Font.Color:= ADim;
               Canvas.Font.Height:= -Max(8, (ALine * 2) div 3);
-              Canvas.TextOut(AMargin, R.Bottom - Canvas.TextHeight('Wg') - MobilePx(8),
+              Canvas.TextOut(AMargin, ALineTop,
                              FitText(Subtitle, Canvas, R.Right - AMargin - MobilePx(IfThen(Kind = mrkCheck, 56, 16))));
               Canvas.Font.Assign(Font);
             end;
@@ -824,11 +837,14 @@ var
   I: Integer;
   AItem: TMenuItem;
   ALastLine: Boolean;
-  AIndex: Integer;
+  AIndex, ALine: Integer;
+  ATitle: String;
 begin
   FList.Clear;
   if FCurrent <> FRoot then
     FList.Add(mrkBack, '‹  ' + StripHotkey(FCurrent.Caption));
+
+  if Length(FCaption) > 0 then FList.Add(mrkSection, FCaption);
 
   ALastLine:= True;
   for I:= 0 to FCurrent.Count - 1 do
@@ -845,8 +861,15 @@ begin
     ALastLine:= False;
     if AItem.Checked then
       AIndex:= FList.Add(mrkItem, '✓ ' + StripHotkey(AItem.Caption), EmptyStr, AItem)
-    else
-      AIndex:= FList.Add(mrkItem, StripHotkey(AItem.Caption), EmptyStr, AItem);
+    else begin
+      // The second line is an explanation
+      ATitle:= StripHotkey(AItem.Caption);
+      ALine:= Pos(LineEnding, ATitle);
+      if ALine = 0 then
+        AIndex:= FList.Add(mrkItem, ATitle, EmptyStr, AItem)
+      else
+        AIndex:= FList.Add(mrkItem, Copy(ATitle, 1, ALine - 1), Copy(ATitle, ALine + Length(LineEnding), MaxInt), AItem);
+    end;
     FList.FRows[AIndex].Enabled:= AItem.Enabled;
     FList.FRows[AIndex].HasSubmenu:= AItem.Count > 0;
     if AItem.HasBitmap then
@@ -954,7 +977,7 @@ begin
   end;
 end;
 
-function MobileChooseItem(AItems: TStrings; AIndex, X, Y, AMinWidth: Integer): Integer;
+function MobileChooseItem(AItems: TStrings; AIndex, X, Y, AMinWidth: Integer; const ACaption: String): Integer;
 var
   I: Integer;
   AMenu: TMobileMenu;
@@ -978,7 +1001,8 @@ begin
     AMenu:= TMobileMenu.Create(GetHostForm, ARoot, Classes.Point(X, Y));
     try
       AMenu.FMinWidth:= AMinWidth;
-      AMenu.Place;
+      AMenu.FCaption:= ACaption;
+      AMenu.Fill;
       // The current one is seen in a long list
       if AIndex >= 0 then
         AMenu.FList.SetOffset(AMenu.FList.RowTop(AIndex) - AMenu.FList.ClientHeight div 2);

@@ -80,7 +80,7 @@ uses
   {$IF DEFINED(DARWIN)}
   , LCLStrConsts, MacOSAll, CocoaAll, uDarwinApplication, uDarwinPanel, uDarwinUtil
   {$ELSEIF NOT DEFINED(HAIKU)}
-  , uKeyFile, uMimeActions
+  , uKeyFile, uMimeActions, uMobileOpen
     {$IF DEFINED(LINUX)}
   , uRabbitVCS, uFlatpak
     {$ENDIF}
@@ -481,12 +481,26 @@ end;
 
 procedure TShellContextMenu.OpenWithMenuItemSelect(Sender: TObject);
 var
+  I: Integer;
   ExecCmd: String;
+  AFiles: TStringList;
 begin
   ExecCmd := (Sender as TMenuItem).Hint;
 
   if ExecCmd.IsEmpty then
     Exit;
+
+  if gMobileMode then
+  begin
+    AFiles := TStringList.Create;
+    try
+      for I := 0 to FFiles.Count - 1 do AFiles.Add(FFiles[I].FullPath);
+      MobileOpenWith(ExecCmd, AFiles);
+    finally
+      AFiles.Free;
+    end;
+    Exit;
+  end;
 
   try
     ExecCmdFork(ExecCmd);
@@ -562,6 +576,44 @@ begin
   Result:= False;
 end;
 {$ELSE}
+
+  {en
+     The names and icons are the same as in the system
+  }
+  procedure AddMobileApps(AMenu: TMenuItem; const AFileName: String);
+  var
+    I: Integer;
+    AIcon, AName: String;
+    AItem: TMenuItem;
+    ABitmap: TBitmap;
+    AList: TStringList;
+  begin
+    AList := TStringList.Create;
+    try
+      MobileAppsFor(AFileName, AList);
+      for I := 0 to AList.Count - 1 do
+      begin
+        AIcon := EmptyStr;
+        AName := EmptyStr;
+        MobileAppTitle(AList[I], AName, AIcon);
+        AItem := TMenuItem.Create(AMenu);
+        AItem.Caption := StringReplace(AName, '&', '&&', [rfReplaceAll]);
+        AItem.Hint := AList[I];
+        ABitmap := PixMapManager.LoadBitmapEnhanced(AIcon, MobilePx(24), True, clMenu);
+        if Assigned(ABitmap) then
+        begin
+          AItem.Bitmap.Assign(ABitmap);
+          ABitmap.Free;
+        end;
+        AItem.OnClick := Self.OpenWithMenuItemSelect;
+        AMenu.Add(AItem);
+      end;
+      if AList.Count > 0 then AMenu.AddSeparator;
+    finally
+      AList.Free;
+    end;
+  end;
+
 var
   I: LongInt;
   bmpTemp: TBitmap;
@@ -580,7 +632,12 @@ begin
     for I := 0 to FFiles.Count - 1 do
       FileNames.Add(FFiles[I].FullPath);
 
-    DesktopEntries := GetDesktopEntries(FileNames);
+    if gMobileMode then
+    begin
+      if FileNames.Count > 0 then AddMobileApps(miOpenWith, FileNames[0]);
+    end
+    else
+      DesktopEntries := GetDesktopEntries(FileNames);
 
     if Assigned(DesktopEntries) and (DesktopEntries.Count > 0) then
     begin

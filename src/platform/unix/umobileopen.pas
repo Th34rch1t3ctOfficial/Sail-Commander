@@ -19,11 +19,23 @@ unit uMobileOpen;
 
 interface
 
+uses
+  Classes;
+
 {en
    Starts the application of the desktop file the way the system does it
    (D-Bus, sandbox). Returns @false when it is not possible.
 }
 function MobileLaunch(const ADesktop, AFileName: String): Boolean;
+{en
+   Opens the files with the application
+}
+procedure MobileOpenWith(const ADesktop: String; AFiles: TStrings);
+{en
+   Applications for the type of the file, the default one is the first.
+   Every item is a full name of a desktop file.
+}
+procedure MobileAppsFor(const AFileName: String; AList: TStrings);
 {en
    Type of the file, known extensions do not need the database of types
 }
@@ -46,19 +58,19 @@ procedure MobileAppTitle(const ADesktop: String; var AName, AIcon: String);
 implementation
 
 uses
-  Classes, SysUtils, URIParser, DCOSUtils, DCStrUtils, DCBasicTypes, uMobile, uMimeType,
+  SysUtils, Process, Forms, URIParser, uMobileUI, uShowMsg, uLng, DCOSUtils, DCStrUtils, DCBasicTypes, uMobile, uMimeType,
   uMimeActions, uXdg, uSysFolders, uKeyFile, uMyUnix, uOSUtils, uOSForms, uShowForm,
   uTypes, uLog, uDCUtils{$IF DEFINED(LCLQT5)}, qt5{$ENDIF};
 
 const
   // The database of types can be missing or incomplete
-  KNOWN_TYPES: array[0..41] of array[0..1] of String = (
+  KNOWN_TYPES: array[0..44] of array[0..1] of String = (
     ('jpg', 'image/jpeg'), ('jpeg', 'image/jpeg'), ('png', 'image/png'), ('gif', 'image/gif'),
     ('webp', 'image/webp'), ('bmp', 'image/bmp'), ('svg', 'image/svg+xml'), ('heic', 'image/heic'),
     ('tif', 'image/tiff'), ('tiff', 'image/tiff'),
     ('mp4', 'video/mp4'), ('m4v', 'video/mp4'), ('mov', 'video/quicktime'), ('mkv', 'video/x-matroska'),
     ('webm', 'video/webm'), ('avi', 'video/x-msvideo'), ('3gp', 'video/3gpp'), ('mpg', 'video/mpeg'),
-    ('mpeg', 'video/mpeg'), ('wmv', 'video/x-ms-wmv'),
+    ('mpeg', 'video/mpeg'), ('ts', 'video/mp2t'), ('m2ts', 'video/mp2t'), ('ogv', 'video/ogg'), ('wmv', 'video/x-ms-wmv'),
     ('mp3', 'audio/mpeg'), ('ogg', 'audio/ogg'), ('oga', 'audio/ogg'), ('opus', 'audio/ogg'),
     ('flac', 'audio/flac'), ('wav', 'audio/x-wav'), ('m4a', 'audio/mp4'), ('aac', 'audio/aac'),
     ('pdf', 'application/pdf'), ('doc', 'application/msword'), ('xls', 'application/vnd.ms-excel'),
@@ -71,6 +83,11 @@ const
     ('odp', 'application/vnd.oasis.opendocument.presentation'),
     ('apk', 'application/vnd.android.package-archive'), ('rpm', 'application/x-rpm'),
     ('html', 'text/html'), ('htm', 'text/html'));
+
+procedure WriteLog(const AText: String);
+begin
+  LogWrite('Open: ' + AText, lmtInfo);
+end;
 
 function GetExactType(const AFileName: String): String;
 var
@@ -130,6 +147,144 @@ begin
 end;
 
 {en
+   Android applications have desktop files made by the system
+}
+function IsAndroid(const ADesktop: String): Boolean;
+var
+  AFile: TKeyFile;
+begin
+  Result:= StrBegins(ExtractFileName(ADesktop), 'apkd');
+  if Result then Exit;
+  try
+    AFile:= TKeyFile.Create(ADesktop);
+    try
+      Result:= Pos('apkd-launcher', AFile.ReadString('Desktop Entry', 'Exec', EmptyStr)) > 0;
+    finally
+      AFile.Free;
+    end;
+  except
+    Result:= False;
+  end;
+end;
+
+{en
+   Android applications which open files of the type
+}
+procedure FindAndroid(const AType: String; AList: TStrings);
+var
+  ADirs: TDynamicStringArray;
+
+  procedure Find(const APath: String);
+  var
+    I, AScore: Integer;
+    AFound: TSearchRec;
+    ADesktop: TKeyFile;
+    AItems: TDynamicStringArray;
+  begin
+    if FindFirst(APath + '*.desktop', faAnyFile, AFound) = 0 then
+      repeat
+        if not IsAndroid(APath + AFound.Name) then Continue;
+        try
+          ADesktop:= TKeyFile.Create(APath + AFound.Name);
+          try
+            AItems:= SplitString(LowerCase(ADesktop.ReadString('Desktop Entry', 'MimeType', EmptyStr)), ';');
+          finally
+            ADesktop.Free;
+          end;
+        except
+          Continue;
+        end;
+        AScore:= 0;
+        for I:= Low(AItems) to High(AItems) do
+        begin
+          AItems[I]:= Trim(AItems[I]);
+          if AItems[I] = AType then
+            AScore:= 3
+          else if (AScore < 2) and (AItems[I] = Copy(AType, 1, Pos('/', AType)) + '*') then
+            AScore:= 2
+          else if (AScore < 1) and (AItems[I] = '*/*') then
+            AScore:= 1;
+        end;
+        // The best ones are the first
+        if AScore > 0 then AList.Add(Chr(Ord('9') - AScore) + APath + AFound.Name);
+      until FindNext(AFound) <> 0;
+    FindClose(AFound);
+  end;
+
+var
+  I: Integer;
+  AFound: TStringList;
+begin
+  AFound:= TStringList.Create;
+  try
+    AList.BeginUpdate;
+    Find(IncludeTrailingPathDelimiter(GetUserDataDir) + 'applications/');
+    ADirs:= GetSystemDataDirs;
+    for I:= Low(ADirs) to High(ADirs) do
+      Find(IncludeTrailingPathDelimiter(ADirs[I]) + 'applications/');
+    AFound.Assign(AList);
+    AFound.Sort;
+    AList.Clear;
+    for I:= 0 to AFound.Count - 1 do AList.Add(Copy(AFound[I], 2, MaxInt));
+    AList.EndUpdate;
+  finally
+    AFound.Free;
+  end;
+end;
+
+{en
+   Applications run in a sandbox and see only the folders which are in their
+   permissions. @false when the application would not see the file.
+}
+function CanRead(const ADesktop, AFileName: String): Boolean;
+var
+  I: Integer;
+  AFile: TKeyFile;
+  AHome, AName, APermission: String;
+  AItems: TDynamicStringArray;
+
+  function Inside(const APath: String): Boolean;
+  begin
+    Result:= StrBegins(AName, AHome + APath + '/');
+  end;
+
+begin
+  AItems:= nil;
+  try
+    AFile:= TKeyFile.Create(ADesktop);
+    try
+      if not AFile.SectionExists('X-Sailjail') or
+         SameText(AFile.ReadString('X-Sailjail', 'Sandboxing', EmptyStr), 'Disabled') then Exit(True);
+      AItems:= SplitString(AFile.ReadString('X-Sailjail', 'Permissions', EmptyStr), ';');
+    finally
+      AFile.Free;
+    end;
+  except
+    Exit(True);
+  end;
+  AName:= AFileName;
+  AHome:= IncludeTrailingPathDelimiter(GetHomeDir);
+  for I:= Low(AItems) to High(AItems) do
+  begin
+    APermission:= Trim(AItems[I]);
+    case APermission of
+      'Pictures': Result:= Inside('Pictures') or Inside('android_storage/Pictures') or Inside('android_storage/DCIM');
+      'Videos': Result:= Inside('Videos') or Inside('android_storage/Movies');
+      'Music': Result:= Inside('Music') or Inside('android_storage/Music');
+      'Documents': Result:= Inside('Documents');
+      'Downloads': Result:= Inside('Downloads') or Inside('android_storage/Download');
+      'PublicDir': Result:= Inside('Public');
+      'RemovableMedia': Result:= StrBegins(AName, '/run/media/') or StrBegins(AName, '/media/');
+      'UserDirs': Result:= Inside('Pictures') or Inside('Videos') or Inside('Music') or Inside('Documents') or
+                           Inside('Downloads') or Inside('Public') or Inside('Templates') or Inside('Desktop');
+      else Result:= False;
+    end;
+    if Result then Exit;
+  end;
+  Result:= StrBegins(AName, '/usr/share/');
+end;
+
+{en
    Installed applications which declare the type, the system ones are the first
 }
 procedure FindApplications(const APath, AType: String; AList: TStrings);
@@ -159,11 +314,16 @@ begin
         AItems[I]:= LowerCase(Trim(AItems[I]));
         if AItems[I] = AType then
           AScore:= 2
+        // A player of music declares only some of the formats
+        else if (AScore = 0) and StrBegins(AType, 'audio/') and StrBegins(AItems[I], 'audio/') then
+          AScore:= 1
         else if (AScore = 0) and (Length(AItems[I]) > 2) and (AItems[I][Length(AItems[I])] = '*') and
                 (AItems[I][1] <> '*') and StrBegins(AType, Copy(AItems[I], 1, Length(AItems[I]) - 1)) then
           AScore:= 1;
       end;
       if AScore = 0 then Continue;
+      // They are only a replacement, see FindAndroid
+      if IsAndroid(APath + AFound.Name) then Continue;
       if StrBegins(AFound.Name, 'jolla-') or StrBegins(AFound.Name, 'sailfish-') then
         Inc(AScore, 2);
       // Sorted from the best one
@@ -242,10 +402,6 @@ begin
   Result:= False;
 end;
 
-procedure WriteLog(const AText: String);
-begin
-  LogWrite('Open: ' + AText, lmtInfo);
-end;
 
 function MobileLaunch(const ADesktop, AFileName: String): Boolean;
 begin
@@ -287,7 +443,7 @@ begin
     // Links are not files
     if (Length(AItem) = 0) or StrBegins(AItem, 'x-scheme-handler/') then Continue;
     Result:= True;
-    if (AItem = AType) or
+    if ((AItem = '*/*') and IsAndroid(ADesktop)) or (AItem = AType) or
        ((Length(AItem) > 2) and (AItem[Length(AItem)] = '*') and (AItem[1] <> '*') and
         StrBegins(AType, Copy(AItem, 1, Length(AItem) - 1))) then ASuitable:= True;
     if Length(ACategory) > 0 then Continue;
@@ -410,11 +566,159 @@ begin
   end;
 end;
 
-function OpenFile(const AFileName: String): Boolean;
+{en
+   The Gallery refuses photos sent by other applications, also those from
+   its own folders
+}
+function GalleryRefuses(const ADesktop, AType: String): Boolean;
+begin
+  Result:= StrBegins(AType, 'image/') and StrBegins(ExtractFileName(ADesktop), 'jolla-gallery');
+end;
+
+{en
+   Starts the application by the command of its desktop file
+}
+function StartApplication(const ADesktop, AFileName, AType: String): Boolean;
 var
   ACommand: String;
   AList: TStringList;
   AEntry: PDesktopFileEntry;
+begin
+  if MobileLaunch(ADesktop, AFileName) then Exit(True);
+  AEntry:= GetDesktopEntry(ADesktop);
+  if AEntry = nil then Exit(False);
+  AList:= TStringList.Create;
+  try
+    AList.Add(AFileName);
+    AEntry^.MimeType:= AType;
+    ACommand:= TranslateAppExecToCmdLine(AEntry, AList);
+  finally
+    AList.Free;
+    Dispose(AEntry);
+  end;
+  Result:= ExecCmdFork(ACommand);
+end;
+
+procedure MobileOpenWith(const ADesktop: String; AFiles: TStrings);
+var
+  I: Integer;
+begin
+  WriteLog('chosen: ' + ADesktop);
+  for I:= 0 to AFiles.Count - 1 do
+    StartApplication(ADesktop, AFiles[I], GetExactType(AFiles[I]));
+end;
+
+procedure MobileAppsFor(const AFileName: String; AList: TStrings);
+var
+  I: Integer;
+  AIcon, AName: String;
+  ADirs: TDynamicStringArray;
+  AType, ADesktop, AReason: String;
+  AFound, AAndroid, ANames: TStringList;
+
+  procedure Add(const APath: String);
+  begin
+    if (Length(APath) = 0) or not mbFileExists(APath) or IsUnwanted(APath, AType, False) or
+       GalleryRefuses(APath, AType) then Exit;
+    AIcon:= EmptyStr;
+    AName:= EmptyStr;
+    MobileAppTitle(APath, AName, AIcon);
+    // One application can have more desktop files
+    if ANames.IndexOf(AName) >= 0 then Exit;
+    ANames.Add(AName);
+    AList.Add(APath);
+  end;
+
+begin
+  AType:= GetExactType(AFileName);
+  AFound:= TStringList.Create;
+  ANames:= TStringList.Create;
+  AAndroid:= TStringList.Create;
+  try
+    if FindApplication(AType, ADesktop, AReason) then Add(ADesktop);
+    ADirs:= GetSystemDataDirs;
+    for I:= Low(ADirs) to High(ADirs) do
+      FindApplications(IncludeTrailingPathDelimiter(ADirs[I]) + 'applications/', AType, AFound);
+    FindApplications(IncludeTrailingPathDelimiter(GetUserDataDir) + 'applications/', AType, AFound);
+    AFound.Sort;
+    for I:= 0 to AFound.Count - 1 do Add(GetDesktopPath(Copy(AFound[I], 2, MaxInt)));
+    FindAndroid(AType, AAndroid);
+    for I:= 0 to AAndroid.Count - 1 do Add(AAndroid[I]);
+  finally
+    AAndroid.Free;
+    ANames.Free;
+    AFound.Free;
+  end;
+end;
+
+{en
+   Newer systems have no desktop files of Android applications for files,
+   the system itself is asked
+}
+function AskSystem(const AFileName, AType: String): Boolean;
+const
+  SERVICE = 'org.sailfishos.fileservice';
+var
+  AOutput: String;
+begin
+  AOutput:= EmptyStr;
+  if not ExecutableInSystemPath('dbus-send') then Exit(False);
+  Result:= RunCommand('dbus-send', ['--session', '--print-reply', '--reply-timeout=2000', '--dest=' + SERVICE, '/',
+                      SERVICE + '.checkMimeSupported', 'string:' + AType], AOutput, [poNoConsole, poStderrToOutPut]) and
+           (Pos('boolean true', AOutput) > 0);
+  WriteLog('system: ' + StringReplace(Trim(AOutput), LineEnding, ' ', [rfReplaceAll]));
+  if Result then
+    Result:= RunCommand('dbus-send', ['--session', '--print-reply', '--reply-timeout=2000', '--dest=' + SERVICE, '/',
+                        SERVICE + '.openUrl', 'string:' + FilenameToURI(AFileName)], AOutput, [poNoConsole, poStderrToOutPut]);
+end;
+
+{en
+   Opens the file with an Android application, @false when there is none
+}
+function OpenAndroid(const AFileName, AType: String): Boolean;
+var
+  I: Integer;
+  AName, AIcon: String;
+  AList, ANames: TStringList;
+begin
+  AList:= TStringList.Create;
+  ANames:= TStringList.Create;
+  try
+    FindAndroid(AType, AList);
+    I:= 0;
+    while I < AList.Count do
+    begin
+      WriteLog('Android: ' + AList[I]);
+      AName:= EmptyStr;
+      AIcon:= EmptyStr;
+      MobileAppTitle(AList[I], AName, AIcon);
+      if ANames.IndexOf(AName) >= 0 then
+        AList.Delete(I)
+      else begin
+        ANames.Add(AName);
+        Inc(I);
+      end;
+    end;
+    if AList.Count = 0 then Exit(AskSystem(AFileName, AType));
+    I:= 0;
+    if AList.Count > 1 then
+    begin
+      I:= MobileChooseItem(ANames, -1, 0, Screen.Height div 3, Screen.Width, ExtractFileName(AFileName));
+      // Nothing was chosen, nothing is opened
+      if I < 0 then Exit(True);
+    end;
+    Result:= StartApplication(AList[I], AFileName, AType);
+  finally
+    ANames.Free;
+    AList.Free;
+  end;
+end;
+
+function OpenFile(const AFileName: String): Boolean;
+var
+  AList: TStringList;
+  AGallery: Boolean;
+  AName, AIcon: String;
   AType, ADesktop, AReason: String;
 begin
   Result:= True;
@@ -422,19 +726,26 @@ begin
   if FindApplication(AType, ADesktop, AReason) then
   begin
     WriteLog(AType + ' (' + AReason + '): ' + ADesktop);
-    if MobileLaunch(ADesktop, AFileName) then Exit;
-    AEntry:= GetDesktopEntry(ADesktop);
-    if AEntry = nil then Exit(False);
-    AList:= TStringList.Create;
-    try
-      AList.Add(AFileName);
-      AEntry^.MimeType:= AType;
-      ACommand:= TranslateAppExecToCmdLine(AEntry, AList);
-    finally
-      AList.Free;
-      Dispose(AEntry);
-    end;
-    Exit(ExecCmdFork(ACommand));
+    AGallery:= GalleryRefuses(ADesktop, AType);
+    if AGallery or not CanRead(ADesktop, AFileName) then
+    begin
+      WriteLog('the application would not show it');
+      if OpenAndroid(AFileName, AType) then Exit;
+      // Texts can be shown at least here
+      if not IsText(AFileName, AType) then
+      begin
+        AName:= EmptyStr;
+        AIcon:= EmptyStr;
+        MobileAppTitle(ADesktop, AName, AIcon);
+        if AGallery then
+          msgWarning(rsMobileGalleryRefuses)
+        else
+          msgWarning(Format(rsMobileCanNotRead, [AName]));
+        Exit;
+      end;
+    end
+    else
+      Exit(StartApplication(ADesktop, AFileName, AType));
   end;
 
   if IsText(AFileName, AType) then
@@ -447,6 +758,8 @@ begin
       ShowEditorByGlob(AFileName);
     Exit;
   end;
+
+  if OpenAndroid(AFileName, AType) then Exit;
 
   WriteLog(AType + ': no application');
   AList:= TStringList.Create;

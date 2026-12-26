@@ -67,6 +67,7 @@ type
     FMimeType: String;
     FFileList: TStringList;
     FDownPoint: TPoint;
+    FIconSize: Integer;
     procedure LoadApplicationList;
     procedure TreeMouseDown(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
     procedure TreeMouseUp(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
@@ -144,11 +145,14 @@ procedure TfrmOpenWith.FormCreate(Sender: TObject);
 var
   I: Integer;
 begin
+  FIconSize:= gIconsSize;
+  // More applications fit to the screen of a phone
+  if gMobileMode then FIconSize:= (gIconsSize * 2) div 3;
   ImageList.Clear;
-  ImageList.Width:= gIconsSize;
-  ImageList.Height:= gIconsSize;
+  ImageList.Width:= FIconSize;
+  ImageList.Height:= FIconSize;
   FFactor:= GetCanvasScaleFactor;
-  ImageList.RegisterResolutions([Round(gIconsSize * FFactor)]);
+  ImageList.RegisterResolutions([Round(FIconSize * FFactor)]);
 
   if gMobileMode then
     FMimeType:= MobileFileType(FFileList[0])
@@ -178,11 +182,14 @@ begin
     // A tap opens and closes a category
     with tvApplications do
     begin
-      Options:= Options - [tvoShowButtons, tvoShowLines];
+      Options:= Options - [tvoShowButtons, tvoShowLines, tvoToolTips] + [tvoRowSelect];
+      // Empty categories are not needed
+      for I:= Items.TopLvlCount - 1 downto 0 do
+        if Items.TopLvlItems[I].Count = 0 then Items.TopLvlItems[I].Delete;
       OnMouseDown:= @TreeMouseDown;
       OnMouseUp:= @TreeMouseUp;
       // The first category are the applications for the file
-      Items.TopLvlItems[0].Expanded:= True;
+      if Items.TopLvlCount > 0 then Items.TopLvlItems[0].Expanded:= True;
       for I:= 0 to Items.TopLvlCount - 1 do
         Items.TopLvlItems[I].Text:= Items.TopLvlItems[I].Text + '  (' + IntToStr(Items.TopLvlItems[I].Count) + ')';
     end;
@@ -434,12 +441,16 @@ var
   ImageIndex: PtrInt;
 begin
   Bitmap:= nil;
-  ASize:= Round(gIconsSize * FFactor);
+  ASize:= Round(FIconSize * FFactor);
   ImageIndex:= PixMapManager.GetIconByName(AName);
   if (ImageIndex >= 0) or gMobileMode then
   begin
     if ImageIndex >= 0 then
-      Bitmap:= PixMapManager.GetBitmap(ImageIndex)
+    begin
+      Bitmap:= PixMapManager.GetBitmap(ImageIndex);
+      if gMobileMode and Assigned(Bitmap) and (Max(Bitmap.Width, Bitmap.Height) > ASize) then
+        Bitmap:= SmoothIcon(Bitmap, ASize);
+    end
     else if Length(MobileAppIconFile(AName)) > 0 then
       Bitmap:= MobileNamedIcon(MobileAppIconFile(AName), ASize);
     if Assigned(Bitmap) then

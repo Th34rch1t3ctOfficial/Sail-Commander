@@ -42,6 +42,17 @@ procedure MobileUpdatePanels;
    can be stopped by the system at any time
 }
 procedure MobileStateChanged;
+{en
+   Both panels and the side bar between them are one wide strip, which is moved
+   by a finger. @false when it can not be moved now.
+}
+function MobileSwipeStart: Boolean;
+procedure MobileSwipeMove(ADelta: Integer);
+{en
+   The strip slides to the nearer panel, or to the one where the finger went
+   @param(ASpeed Speed of the finger, pixels per second)
+}
+procedure MobileSwipeEnd(ASpeed: Integer);
 
 implementation
 
@@ -92,6 +103,30 @@ type
     procedure MouseUp(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
   public
     constructor Create(AOwner: TComponent); override;
+  end;
+
+  { TMobileSwipe }
+
+  {en
+     Pictures of the panels moved over them
+  }
+  TMobileSwipe = class(TCustomControl)
+  private
+    FPictures: array[0..2] of TBitmap;   // Left panel, side bar, right panel
+    FOffset, FStart, FTarget: Integer;
+    FTimer, FLateTimer: TTimer;
+    procedure Take(AControl: TWinControl; ABitmap: TBitmap);
+    procedure LateTimer(Sender: TObject);
+    function GetPanelWidth: Integer;
+    procedure TimerTimer(Sender: TObject);
+  protected
+    procedure Paint; override;
+  public
+    constructor Create(AOwner: TComponent); override;
+    destructor Destroy; override;
+    procedure Start;
+    procedure Move(ADelta: Integer);
+    procedure Finish(ASpeed: Integer);
   end;
 
   { TMobileFreeWatch }
@@ -202,6 +237,7 @@ type
     FToolOffset, FToolDownX, FToolStartOffset: Integer;
     FToolTracking, FToolDragged: Boolean;
     FSideBar: TMobileSideBar;
+    FSwipe: TMobileSwipe;
     procedure ProgressTimer(Sender: TObject);
     procedure OperationAdded(Item: TOperationsManagerItem; Event: TOperationManagerEvent);
     procedure KeyButtonClick(Sender: TObject);
@@ -620,6 +656,8 @@ begin
   Inc(FRestoreCount);
   FRestored:= (ALeft and ARight) or (FRestoreCount > 50);
   FStateTimer.Enabled:= not FRestored;
+  // The other panel was not shown yet, prepare it for the first swipe
+  if FRestored and MobileSwipeStart then FSwipe.Visible:= False;
 end;
 
 procedure MobileStateChanged;
@@ -1456,6 +1494,55 @@ begin
 end;
 
 {en
+   Cancel at the left side and the confirmation at the right one, both of them
+   as wide as a half of the dialog
+}
+procedure FitButtonPair(AControl: TWinControl);
+var
+  I, AGap, AWidth: Integer;
+  AButton: TCustomButton;
+  AConfirm: TCustomButton = nil;
+  ACancel: TCustomButton = nil;
+
+  procedure Place(AButton: TCustomButton; ALeft: Integer);
+  begin
+    AButton.AutoSize:= False;
+    AButton.AnchorSideLeft.Control:= nil;
+    AButton.AnchorSideRight.Control:= nil;
+    AButton.BorderSpacing.Left:= 0;
+    AButton.BorderSpacing.Right:= 0;
+    if AButton.Align <> alNone then
+    begin
+      AButton.Align:= alNone;
+      AButton.Anchors:= [akLeft, akTop];
+      AButton.Top:= 0;
+    end
+    else
+      AButton.Anchors:= AButton.Anchors - [akRight] + [akLeft];
+    AButton.Constraints.MaxWidth:= 0;
+    AButton.Constraints.MinHeight:= MobilePx(40);
+    AButton.SetBounds(ALeft, AButton.Top, AWidth, Max(AButton.Height, MobilePx(40)));
+  end;
+
+begin
+  for I:= 0 to AControl.ControlCount - 1 do
+  begin
+    if AControl.Controls[I] is TWinControl then FitButtonPair(TWinControl(AControl.Controls[I]));
+    if not (AControl.Controls[I] is TCustomButton) or not AControl.Controls[I].Visible then Continue;
+    AButton:= TCustomButton(AControl.Controls[I]);
+    if AButton.Cancel or (AButton.ModalResult in [mrCancel, mrNo]) then
+      ACancel:= AButton
+    else if AButton.Default or (AButton.ModalResult in [mrOK, mrYes]) or SameText(AButton.Name, 'btnOK') then
+      AConfirm:= AButton;
+  end;
+  if (AConfirm = nil) or (ACancel = nil) or (ButtonGrids.IndexOf(AControl) >= 0) then Exit;
+  AGap:= MobilePx(8);
+  AWidth:= Max(1, (AControl.ClientWidth - AGap * 3) div 2);
+  Place(ACancel, AGap);
+  Place(AConfirm, AGap * 2 + AWidth);
+end;
+
+{en
    Pages of a dialog are as high as their content
 }
 procedure FitPages(AControl: TWinControl; AMaxHeight: Integer);
@@ -1491,6 +1578,17 @@ begin
   end;
 end;
 
+{en
+   A dialog is shown at once in its final form, not while it is laid out
+}
+procedure HoldPainting(AForm: TCustomForm; AHold: Boolean);
+begin
+{$IF DEFINED(LCLQT5)}
+  if AForm.HandleAllocated then
+    QWidget_setUpdatesEnabled(TQtWidget(AForm.Handle).Widget, not AHold);
+{$ENDIF}
+end;
+
 procedure TLayoutHelper.LateCardResize(Data: PtrInt);
 var
   I: Integer;
@@ -1508,6 +1606,7 @@ begin
           CardResize(TCustomForm(AForm))
         else
           FitStandardButtons(TCustomForm(AForm));
+        HoldPainting(TCustomForm(AForm), False);
         Break;
       end;
   end;
@@ -1529,6 +1628,7 @@ begin
       if GetParentForm(TControl(ButtonGrids[I]), False) = AForm then
         LayoutButtonGrid(TWinControl(ButtonGrids[I]));
     FitStandardButtons(AForm);
+    FitButtonPair(AForm);
     // The buttons are below the pages
     FitPages(AForm, frmMain.ClientHeight - MobileTopMargin - MobilePx(90));
     // The dialog is narrower than on a desktop, so its content can be higher
@@ -1640,6 +1740,7 @@ begin
 
   // Dialogs are small windows in the middle
   if (fsModal in AForm.FormState) and not AForm.ClassNameIs('TfrmAbout') and
+     not AForm.ClassNameIs('TMobileToolForm') and
      not AForm.ClassNameIs('TMobilePickerForm') and not AForm.ClassNameIs('TMobileIconForm') then
   begin
     ShowAsCard(AForm);
@@ -1735,6 +1836,7 @@ begin
       FitCard(Form);
       CardResize(Form);
       // Once more when the texts are wrapped to the new width
+      HoldPainting(Form, True);
       LateCards.Add(Form);
       Application.QueueAsyncCall(@LateCardResize, 0);
     end;
@@ -2255,8 +2357,8 @@ begin
     end;
     FSortButton.Width:= gToolBarButtonSize;
     FSortButton.Height:= gToolBarButtonSize;
-    LoadGlyph(FMoreButton, 'mobile-more', (gToolBarIconSize * 3) div 4);
-    LoadGlyph(FLessButton, 'mobile-less', (gToolBarIconSize * 3) div 4);
+    LoadGlyph(FMoreButton, 'mobile-more', gToolBarIconSize);
+    LoadGlyph(FLessButton, 'mobile-less', gToolBarIconSize);
     for I:= Low(FToolButtons) to High(FToolButtons) do
       LoadGlyph(FToolButtons[I], LowerCase(MOBILE_TOOLS[I]), gToolBarIconSize);
     TopPanelResize(nil);
@@ -2297,6 +2399,159 @@ begin
     if MOBILE_COMMANDS[I] = ACommand then Exit(True);
   end;
   Result:= False;
+end;
+
+{ TMobileSwipe }
+
+constructor TMobileSwipe.Create(AOwner: TComponent);
+var
+  I: Integer;
+begin
+  inherited Create(AOwner);
+  ControlStyle:= ControlStyle + [csOpaque];
+  Visible:= False;
+  for I:= 0 to High(FPictures) do FPictures[I]:= TBitmap.Create;
+  FTimer:= TTimer.Create(Self);
+  FTimer.Enabled:= False;
+  FTimer.Interval:= 12;
+  FTimer.OnTimer:= @TimerTimer;
+  FLateTimer:= TTimer.Create(Self);
+  FLateTimer.Enabled:= False;
+  FLateTimer.OnTimer:= @LateTimer;
+end;
+
+destructor TMobileSwipe.Destroy;
+var
+  I: Integer;
+begin
+  for I:= 0 to High(FPictures) do FPictures[I].Free;
+  inherited Destroy;
+end;
+
+function TMobileSwipe.GetPanelWidth: Integer;
+begin
+  Result:= ClientWidth - FPictures[1].Width;
+end;
+
+procedure TMobileSwipe.Take(AControl: TWinControl; ABitmap: TBitmap);
+begin
+  if not AControl.HandleAllocated then Exit;
+  ABitmap.SetSize(AControl.Width, AControl.Height);
+  AControl.PaintTo(ABitmap.Canvas, 0, 0);
+end;
+
+procedure TMobileSwipe.LateTimer(Sender: TObject);
+begin
+  // Icons of the hidden panel are read when it is drawn for the first time
+  FLateTimer.Interval:= FLateTimer.Interval * 3;
+  FLateTimer.Enabled:= Visible and (FLateTimer.Interval < 1000);
+  if not Visible then Exit;
+  frmMain.pnlLeft.Visible:= True;
+  frmMain.pnlRight.Visible:= True;
+  if frmMain.SelectedPanel = fpLeft then
+    Take(frmMain.pnlRight, FPictures[2])
+  else
+    Take(frmMain.pnlLeft, FPictures[0]);
+  MobileUpdatePanels;
+  Invalidate;
+end;
+
+procedure TMobileSwipe.Start;
+begin
+  with frmMain do
+  begin
+    // The hidden panel gets the same place and is drawn to the picture only
+    pnlLeft.Visible:= True;
+    pnlRight.Visible:= True;
+    Take(pnlLeft, FPictures[0]);
+    Take(LayoutHelper.FSideBar, FPictures[1]);
+    Take(pnlRight, FPictures[2]);
+    MobileUpdatePanels;
+    Self.SetBounds(0, Min(pnlLeft.Top, pnlRight.Top), pnlMain.ClientWidth, LayoutHelper.FSideBar.Height);
+    if SelectedPanel = fpLeft then FStart:= 0 else FStart:= GetPanelWidth;
+  end;
+  FOffset:= FStart;
+  Visible:= True;
+  BringToFront;
+  FLateTimer.Interval:= 60;
+  FLateTimer.Enabled:= True;
+end;
+
+procedure TMobileSwipe.Paint;
+var
+  X: Integer;
+begin
+  X:= -FOffset;
+  Canvas.Draw(X, 0, FPictures[0]);
+  Inc(X, GetPanelWidth);
+  Canvas.Draw(X, 0, FPictures[1]);
+  Canvas.Draw(X + FPictures[1].Width, 0, FPictures[2]);
+end;
+
+procedure TMobileSwipe.Move(ADelta: Integer);
+var
+  AOffset: Integer;
+begin
+  AOffset:= EnsureRange(FStart - ADelta, 0, GetPanelWidth);
+  if AOffset = FOffset then Exit;
+  FOffset:= AOffset;
+  Repaint;
+end;
+
+procedure TMobileSwipe.Finish(ASpeed: Integer);
+begin
+  if Abs(ASpeed) > MobilePx(250) then
+  begin
+    if ASpeed < 0 then FTarget:= GetPanelWidth else FTarget:= 0;
+  end
+  // A quarter of the panel is enough
+  else if Abs(FOffset - FStart) > GetPanelWidth div 4 then
+    FTarget:= GetPanelWidth - FStart
+  else
+    FTarget:= FStart;
+  FTimer.Enabled:= True;
+end;
+
+procedure TMobileSwipe.TimerTimer(Sender: TObject);
+var
+  AStep: Integer;
+begin
+  AStep:= (FTarget - FOffset) div 4;
+  if Abs(AStep) >= 2 then
+  begin
+    FOffset:= FOffset + AStep;
+    Repaint;
+    Exit;
+  end;
+  FTimer.Enabled:= False;
+  FOffset:= FTarget;
+  Repaint;
+  // The real panel is prepared under the picture
+  if FTarget <> FStart then frmMain.Commands.cm_FocusSwap([]);
+  Visible:= False;
+end;
+
+function MobileSwipeStart: Boolean;
+begin
+  Result:= Assigned(LayoutHelper.FSideBar);
+  if not Result then Exit;
+  if LayoutHelper.FSwipe = nil then
+  begin
+    LayoutHelper.FSwipe:= TMobileSwipe.Create(frmMain);
+    LayoutHelper.FSwipe.Parent:= frmMain.pnlMain;
+  end;
+  Result:= not LayoutHelper.FSwipe.Visible;
+  if Result then LayoutHelper.FSwipe.Start;
+end;
+
+procedure MobileSwipeMove(ADelta: Integer);
+begin
+  LayoutHelper.FSwipe.Move(ADelta);
+end;
+
+procedure MobileSwipeEnd(ASpeed: Integer);
+begin
+  LayoutHelper.FSwipe.Finish(ASpeed);
 end;
 
 procedure MobileUpdatePanels;

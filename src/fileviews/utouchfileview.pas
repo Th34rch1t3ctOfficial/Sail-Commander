@@ -101,7 +101,10 @@ type
     FScrolling: Boolean;
     // The finger moves to the opposite panel
     FSwiping: Boolean;
-    FSwipe: Integer;
+    // Speed of the finger in pixels per second
+    FSwipeSpeed: Double;
+    FSwipeX, FSwipeStart: Integer;
+    FSwipeTime: QWord;
     FLongPress: Boolean;
     FDownPoint: TPoint;
     FDownOffset: Integer;
@@ -122,7 +125,6 @@ type
     function GetLineCount: Integer;
     procedure SetOffset(AValue: Integer);
     procedure StopKinetic;
-    function CanSwipe: Boolean;
     procedure tmKineticTimer(Sender: TObject);
     procedure tmLongPressTimer(Sender: TObject);
     procedure DrawRow(ARow: Integer; const ARect: TRect);
@@ -849,7 +851,7 @@ begin
         FPressed:= True;
         FScrolling:= False;
         FSwiping:= False;
-        FSwipe:= 0;
+        FSwipeSpeed:= 0;
         FLongPress:= False;
         FDownPoint:= Classes.Point(X, Y);
         FDownOffset:= FOffset;
@@ -884,12 +886,15 @@ begin
 
   if FSwiping then
   begin
-    FSwipe:= X - FDownPoint.X;
-    // There is no panel at this side
-    if not CanSwipe then FSwipe:= FSwipe div 6;
-    FMoving:= True;
-    Invalidate;
-    FMoving:= False;
+    ATime:= GetTickCount64;
+    AElapsed:= Integer(ATime - FSwipeTime);
+    if AElapsed > 0 then
+    begin
+      FSwipeSpeed:= 600 * (X - FSwipeX) / AElapsed + 0.4 * FSwipeSpeed;
+      FSwipeTime:= ATime;
+      FSwipeX:= X;
+    end;
+    MobileSwipeMove(X - FSwipeStart);
     Exit;
   end;
 
@@ -902,6 +907,21 @@ begin
       FSwiping:= Abs(X - FDownPoint.X) > Abs(Y - FDownPoint.Y) * 3 div 2;
       FScrolling:= not FSwiping;
       FPressedRow:= -1;
+      if FSwiping then
+      begin
+        // The picture of the panel is without the pressed row
+        FSwiping:= MobileSwipeStart;
+        if not FSwiping then
+        begin
+          FPressed:= False;
+          Exit;
+        end;
+        // No jump at the start
+        FSwipeStart:= X;
+        FSwipeX:= X;
+        FSwipeTime:= GetTickCount64;
+        Exit;
+      end;
       Invalidate;
     end;
   end;
@@ -921,15 +941,8 @@ begin
   end;
 end;
 
-function TTouchList.CanSwipe: Boolean;
-begin
-  // The right panel comes from the right side
-  Result:= (FSwipe < 0) = (frmMain.SelectedPanel = fpLeft);
-end;
-
 procedure TTouchList.MouseUp(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
 var
-  ASwiped: Boolean;
   ARow: Integer;
 begin
   if Button <> mbLeft then Exit;
@@ -945,10 +958,9 @@ begin
   if FSwiping then
   begin
     FSwiping:= False;
-    ASwiped:= CanSwipe and (Abs(FSwipe) > MobilePx(60));
-    FSwipe:= 0;
-    Invalidate;
-    if ASwiped then frmMain.Commands.cm_FocusSwap([]);
+    // The finger rested before it was lifted
+    if GetTickCount64 - FSwipeTime > 120 then FSwipeSpeed:= 0;
+    MobileSwipeEnd(Round(FSwipeSpeed));
     Exit;
   end;
 
@@ -1313,13 +1325,7 @@ begin
   else
     FLoadStart:= 0;
   DrawContent;
-  if FSwipe <> 0 then
-  begin
-    inherited Canvas.Brush.Style:= bsSolid;
-    inherited Canvas.Brush.Color:= BlendColor(FFileView.DimColor(gColors.FilePanel^.BackColor), gColors.FilePanel^.ForeColor, 10);
-    inherited Canvas.FillRect(ClientRect);
-  end;
-  inherited Canvas.Draw(FSwipe, 0, FBuffer);
+  inherited Canvas.Draw(0, 0, FBuffer);
 end;
 
 procedure TTouchList.DrawContent;
@@ -1599,6 +1605,7 @@ var
 var
   I: Integer;
   AValue: String;
+  ABitmap: TBitmap;
   ADrive: PDrive;
 begin
   ClearPlaces;
@@ -1628,8 +1635,12 @@ begin
          ((not IsSailfishOS) or StrBegins(ADrive^.Path, '/media/') or
           StrBegins(ADrive^.Path, '/run/media/')) then
       begin
-        Add(ADrive^.DisplayName, ADrive^.Path, pkFolder,
-            PixMapManager.GetDriveIcon(ADrive, gIconsSize, ABackColor), True);
+        // Disks of Windows
+        if StrBegins(LowerCase(ADrive^.FileSystem), 'ntfs') or SameText(ADrive^.FileSystem, 'fuseblk') then
+          ABitmap:= PixMapManager.GetThemeIcon('drive-windows', gIconsSize)
+        else
+          ABitmap:= PixMapManager.GetDriveIcon(ADrive, gIconsSize, ABackColor);
+        Add(ADrive^.DisplayName, ADrive^.Path, pkFolder, ABitmap, True);
       end;
     end;
   end;
