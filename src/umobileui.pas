@@ -41,6 +41,18 @@ procedure MobileShowMainMenu(const APoint: TPoint);
 }
 procedure MobileShowMenuItems(ARoot: TMenuItem; X, Y: Integer);
 {en
+   Shows texts as a menu and waits for the choice, returns -1 without a choice
+}
+function MobileChooseItem(AItems: TStrings; AIndex, X, Y, AMinWidth: Integer): Integer;
+{en
+   Closes the opened menu, nothing is chosen
+}
+procedure MobileCloseMenu;
+{en
+   Shows a short text over the window for a while, nothing waits for it
+}
+procedure MobileShowToast(const AText: String);
+{en
    Creates a shade over the window, it is freed with the owner.
 }
 function MobileCreateShade(AHost: TCustomForm; AOwner: TComponent): TCustomControl;
@@ -112,6 +124,16 @@ procedure MobileHideMenuBar(AForm: TCustomForm);
 }
 procedure MobileSetupEditor(AForm: TForm; AEditor: TSynEdit;
   ASave, ASaveAs, AFind, AFindNext: TBasicAction; AToolBar, AStatusBar: TControl);
+
+var
+  {en
+     Covers the window under the opened menu, @nil when there is no menu
+  }
+  MobileMenuOverlay: TWinControl = nil;
+  {en
+     When the last menu was closed
+  }
+  MobileMenuClosed: QWord = 0;
 
 implementation
 
@@ -221,6 +243,7 @@ type
     FSelected: TMenuItem;
     FDone: Boolean;
     FLongPress: Boolean;
+    FMinWidth: Integer;
     procedure RowLongPress(Sender: TObject; AIndex: Integer);
     procedure Fill;
     procedure Place;
@@ -351,6 +374,7 @@ type
   end;
 
 var
+  OpenedMenu: TMobileMenu = nil;
   MainMenu: TPopupMenu = nil;
   Settings: TMobileSettings = nil;
   Bookmarks: TMobileBookmarks = nil;
@@ -883,7 +907,7 @@ var
   W, H, X, Y, AMargin: Integer;
 begin
   AMargin:= MobilePx(8);
-  W:= Min(FList.PreferredWidth, FOverlay.ClientWidth - AMargin * 2);
+  W:= Min(Max(FList.PreferredWidth, FMinWidth), FOverlay.ClientWidth - AMargin * 2);
   H:= Min(FList.ContentHeight, FOverlay.ClientHeight - AMargin * 2);
   // Menus opened at the right side grow to the left
   if FPoint.X > FOverlay.ClientWidth div 2 then
@@ -926,15 +950,29 @@ begin
 end;
 
 function TMobileMenu.Execute: TMenuItem;
+var
+  APrevious: TMobileMenu;
 begin
   FDone:= False;
   FOverlay.Show;
   FOverlay.BringToFront;
   // Popup menus are modal, the caller expects the menu to be closed
-  while not FDone do
-  begin
-    Application.HandleMessage;
-    if Application.Terminated then Break;
+  APrevious:= OpenedMenu;
+  OpenedMenu:= Self;
+  MobileMenuOverlay:= FOverlay;
+  try
+    while not FDone do
+    begin
+      Application.HandleMessage;
+      if Application.Terminated then Break;
+    end;
+  finally
+    OpenedMenu:= APrevious;
+    if Assigned(APrevious) then
+      MobileMenuOverlay:= APrevious.FOverlay
+    else
+      MobileMenuOverlay:= nil;
+    MobileMenuClosed:= GetTickCount64;
   end;
   FOverlay.Hide;
   Result:= FSelected;
@@ -955,6 +993,121 @@ begin
   finally
     AMenu.Free;
   end;
+end;
+
+function MobileChooseItem(AItems: TStrings; AIndex, X, Y, AMinWidth: Integer): Integer;
+var
+  I: Integer;
+  AMenu: TMobileMenu;
+  ARoot, AItem: TMenuItem;
+begin
+  Result:= -1;
+  if AItems.Count = 0 then Exit;
+  ARoot:= TMenuItem.Create(nil);
+  try
+    for I:= 0 to AItems.Count - 1 do
+    begin
+      AItem:= TMenuItem.Create(ARoot);
+      // One "-" would be a line and "&" a shortcut
+      if AItems[I] = '-' then
+        AItem.Caption:= '- '
+      else
+        AItem.Caption:= StringReplace(AItems[I], '&', '&&', [rfReplaceAll]);
+      AItem.Checked:= (I = AIndex);
+      ARoot.Add(AItem);
+    end;
+    AMenu:= TMobileMenu.Create(GetHostForm, ARoot, Classes.Point(X, Y));
+    try
+      AMenu.FMinWidth:= AMinWidth;
+      AMenu.Place;
+      // The current one is seen in a long list
+      if AIndex >= 0 then
+        AMenu.FList.SetOffset(AMenu.FList.RowTop(AIndex) - AMenu.FList.ClientHeight div 2);
+      AItem:= AMenu.Execute;
+    finally
+      AMenu.Free;
+    end;
+    if Assigned(AItem) then Result:= AItem.MenuIndex;
+  finally
+    ARoot.Free;
+  end;
+end;
+
+procedure MobileCloseMenu;
+begin
+  if Assigned(OpenedMenu) then OpenedMenu.OutsideClick(nil);
+end;
+
+type
+
+  { TMobileToast }
+
+  TMobileToast = class(TCustomControl)
+  private
+    FTimer: TTimer;
+    FText: String;
+    procedure TimerTick(Sender: TObject);
+  protected
+    procedure Paint; override;
+    procedure MouseUp(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
+  end;
+
+var
+  Toast: TMobileToast = nil;
+
+procedure TMobileToast.TimerTick(Sender: TObject);
+begin
+  FTimer.Enabled:= False;
+  Hide;
+end;
+
+procedure TMobileToast.MouseUp(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+begin
+  inherited MouseUp(Button, Shift, X, Y);
+  TimerTick(nil);
+end;
+
+procedure TMobileToast.Paint;
+var
+  AStyle: TTextStyle;
+begin
+  Canvas.Font.Assign(Font);
+  Canvas.Brush.Color:= BlendColor(clBtnFace, clBtnText, 12);
+  Canvas.Pen.Color:= BlendColor(clBtnFace, clBtnText, 35);
+  Canvas.Rectangle(ClientRect);
+  Canvas.Font.Color:= clBtnText;
+  AStyle:= Canvas.TextStyle;
+  AStyle.Alignment:= taCenter;
+  AStyle.Layout:= tlCenter;
+  AStyle.EndEllipsis:= True;
+  Canvas.Brush.Style:= bsClear;
+  Canvas.TextRect(ClientRect, 0, 0, FText, AStyle);
+end;
+
+procedure MobileShowToast(const AText: String);
+var
+  W, H: Integer;
+begin
+  if not Assigned(Toast) then
+  begin
+    Toast:= TMobileToast.Create(frmMain);
+    Toast.Visible:= False;
+    Toast.Parent:= frmMain;
+    Toast.FTimer:= TTimer.Create(Toast);
+    Toast.FTimer.Enabled:= False;
+    Toast.FTimer.Interval:= 2000;
+    Toast.FTimer.OnTimer:= @Toast.TimerTick;
+  end;
+  Toast.FText:= AText;
+  Toast.Canvas.Font.Assign(Toast.Font);
+  H:= MobilePx(44);
+  W:= Min(Toast.Canvas.TextWidth(AText) + H, frmMain.ClientWidth - MobilePx(24));
+  Toast.SetBounds((frmMain.ClientWidth - W) div 2, frmMain.ClientHeight - MobilePx(130), W, H);
+  Toast.Show;
+  Toast.BringToFront;
+  Toast.Invalidate;
+  Toast.FTimer.Enabled:= False;
+  Toast.FTimer.Enabled:= True;
 end;
 
 function MobileCreateShade(AHost: TCustomForm; AOwner: TComponent): TCustomControl;

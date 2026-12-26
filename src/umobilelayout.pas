@@ -42,7 +42,7 @@ implementation
 uses
   Controls, ComCtrls, ButtonPanel, StdCtrls, EditBtn, GroupedEdit, Buttons, Forms, Menus, ExtCtrls, Math, LCLType, LMessages, uGlobs, uMobile, uFilePanelSelect,
   uPixMapManager, IntfGraphics, GraphType, FPImage, uTouchFileView,
-  uOperationsManager, uFileSourceOperation, uFileSorting, uFileFunctions, uLng, KASToolBar, KASToolItems, uKASToolItemsExtended, uMobileUI, uTrash, uFileSystemFileSource, uSysFolders, uShowMsg, fMain
+  uOperationsManager, uFileSourceOperation, uFileSorting, uFileFunctions, uLng, KASToolBar, KASToolItems, uKASToolItemsExtended, uMobileUI, uTrash, uFileSystemFileSource, uSysFolders, uShowMsg, uMobileInput, fMain
 {$IF DEFINED(LCLQT5)}
   , qtwidgets, qt5
 {$ENDIF}
@@ -2211,6 +2211,7 @@ begin
   end;
 
   MobileHookPopupMenus;
+  MobileHookInput;
   if not TestCommandQueued then
   begin
     TestCommandQueued:= True;
