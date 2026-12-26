@@ -40,7 +40,7 @@ install -m 644 doc/*.txt "$DC_INSTALL_DIR/doc/"
 
 # Plugins which have been built
 for PLUGIN in wcx/base64/base64.wcx wcx/cpio/cpio.wcx wcx/deb/deb.wcx \
-              wcx/rpm/rpm.wcx wcx/zip/zip.wcx wfx/ftp/ftp.wfx; do
+              wcx/rpm/rpm.wcx wcx/zip/zip.wcx wfx/ftp/ftp.wfx wfx/shares/shares.wfx; do
   if [ -f "plugins/$PLUGIN" ]; then
     install -d "$DC_INSTALL_DIR/plugins/$(dirname $PLUGIN)"
     install -m 644 "plugins/$PLUGIN" "$DC_INSTALL_DIR/plugins/$PLUGIN"

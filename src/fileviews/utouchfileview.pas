@@ -35,7 +35,7 @@ type
 
   THeaderZone = (hzNone, hzPath, hzCount, hzParent, hzHome, hzRefresh);
 
-  TPlaceKind = (pkFolder, pkNetwork, pkBookmarks, pkTrash, pkBookmark, pkTrashed, pkInfo);
+  TPlaceKind = (pkFolder, pkNetwork, pkShares, pkBookmarks, pkTrash, pkBookmark, pkTrashed, pkInfo);
 
   {en
      Lists shown in the panel instead of files
@@ -308,6 +308,7 @@ uses
 const
   // Name of the plugin which connects to servers (FTP, FTPS and SFTP)
   FTP_PLUGIN = 'FTP';
+  SHARES_PLUGIN = 'SMB';
 
 var
   EmblemCache: TStringList = nil;
@@ -565,7 +566,12 @@ begin
     if V.FileSource.IsClass(TArchiveFileSource) then
       S:= ExtractFileName(V.FileSource.CurrentAddress) + S
     else if V.FileSource.IsClass(TWfxPluginFileSource) then
-      S:= StringReplace(V.FileSource.CurrentAddress, 'wfx://', '', []) + S;
+    begin
+      if V.FileSource.CurrentAddress = 'wfx://' + SHARES_PLUGIN then
+        S:= rsMobilePlaceShares + S
+      else
+        S:= StringReplace(V.FileSource.CurrentAddress, 'wfx://', '', []) + S;
+    end;
     S:= MinimizeFilePath(S, Canvas, ClientWidth - AWidth - V.FMargin * 4);
     Canvas.TextOut(V.FMargin, V.FMargin div 2, S);
   end;
@@ -1495,7 +1501,7 @@ end;
 
 procedure TTouchFileView.LoadBookmarks;
 var
-  I: Integer;
+  I, K: Integer;
   AIcon: TBitmap;
 begin
   // Submenus and separators, which can be made on a desktop, are left alone
@@ -1507,7 +1513,9 @@ begin
           AIcon:= PixMapManager.GetFolderIcon(gIconsSize, DimColor(gColors.FilePanel^.BackColor))
         else
           AIcon:= MobileNamedIcon(Icon, gIconsSize);
-        FPlaces[AddPlace(HotDirName, HotDirPath, pkBookmark, AIcon)].Index:= I;
+        // The list is moved by the call, so not in one expression
+        K:= AddPlace(HotDirName, HotDirPath, pkBookmark, AIcon);
+        FPlaces[K].Index:= I;
       end;
   if Length(FPlaces) = 0 then AddPlace(rsMobileBookmarkNone, EmptyStr, pkInfo, nil);
 end;
@@ -1658,6 +1666,11 @@ begin
   Add(rsMobilePlaceRoot, PathDelim, pkFolder,
       PixMapManager.GetThemeIcon('drive-harddisk', gIconsSize), True);
 
+  // Computers in the local network
+  if gWFXPlugins.FindFirstEnabledByName(SHARES_PLUGIN) >= 0 then
+    Add(rsMobilePlaceShares, EmptyStr, pkShares,
+        PixMapManager.GetThemeIcon('network-wired', gIconsSize), False);
+
   // Servers
   if gWFXPlugins.FindFirstEnabledByName(FTP_PLUGIN) >= 0 then
     Add(rsMobilePlaceNetwork, EmptyStr, pkNetwork,
@@ -1806,6 +1819,8 @@ begin
       OpenFolder(mbExpandFileName(FPlaces[AIndex].Path));
     pkNetwork:
       OpenServer(FTP_PLUGIN, PathDelim);
+    pkShares:
+      OpenServer(SHARES_PLUGIN, PathDelim);
   end;
 end;
 

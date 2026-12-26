@@ -11547,14 +11547,6 @@ msgstr "Konec"
 msgid "Settings..."
 msgstr "Nastavení..."
 
-#: ulng.rsmobilemenudarktolight
-msgid "Dark -> Light"
-msgstr "Tmavé -> Světlé"
-
-#: ulng.rsmobilemenulighttodark
-msgid "Light -> Dark"
-msgstr "Světlé -> Tmavé"
-
 #: ulng.rsmobilemenuhelp
 msgid "Help"
 msgstr "Nápověda"
@@ -12363,6 +12355,16 @@ msgstr "%s tento soubor neotevře. Sailfish OS dovolí aplikaci vidět jen někt
 msgctxt "ulng.rsmobilegalleryrefuses"
 msgid "The Gallery of Sailfish OS does not open a photo sent by another application. It shows only photos which it finds itself. No Android application for photos was found."
 msgstr "Galerie v Sailfish OS neotevře fotku poslanou z jiné aplikace. Ukazuje jen fotky, které si sama najde. Androidí aplikace na fotky tu není."
+
+#: ulng.rsmobilemenutheme
+msgctxt "ulng.rsmobilemenutheme"
+msgid "Change theme"
+msgstr "Změnit motiv"
+
+#: ulng.rsmobileplaceshares
+msgctxt "ulng.rsmobileplaceshares"
+msgid "Shared folders"
+msgstr "Sdílené složky"
 
 #: ulng.rsmobilecopied
 msgctxt "ulng.rsmobilecopied"

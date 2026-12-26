@@ -158,6 +158,13 @@ end;
 
 procedure TDialogMainThread.SyncMessageBox;
 begin
+  // The same window as for the other messages
+  if gMobileMode and (FFlags = MB_OK) then
+  begin
+    MsgBox(FMessage, [msmbOK], msmbOK, msmbOK);
+    FMessageBoxResult:= IDOK;
+    Exit;
+  end;
   FMessageBoxResult:= MessageBoxFunction(PAnsiChar(FMessage), PAnsiChar(FCaption), FFlags);
 end;
 

@@ -180,6 +180,8 @@ build_doublecmd()
                   wfx/ftp/src/ftp.lpi; do
       $lazbuild $PLUGIN $DC_ARCH || echo "*** Warning: cannot build $PLUGIN"
     done
+    # Shared folders of computers in the local network
+    wfx/shares/build.sh || echo "*** Warning: cannot build wfx/shares"
   )
 }
 

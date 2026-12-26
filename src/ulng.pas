@@ -245,8 +245,6 @@ resourcestring
   rsMobileTrashNone = 'The trash is empty';
   rsMobileMenuExit = 'Exit';
   rsMobileMenuSettings = 'Settings...';
-  rsMobileMenuDarkToLight = 'Dark -> Light';
-  rsMobileMenuLightToDark = 'Light -> Dark';
   rsMobileMenuHelp = 'Help';
   rsMobileSettings = 'Settings';
   rsMobileSettingsAbout = 'About';
@@ -279,6 +277,8 @@ resourcestring
   rsMobileMarkInvert = 'Invert selection';
   rsMobileEditCopy = 'Copy';
   rsMobileCopied = 'Copied';
+  rsMobileMenuTheme = 'Change theme';
+  rsMobilePlaceShares = 'Shared folders';
   rsMobileCanNotRead = '%s can not open this file. Sailfish OS lets the application see only some folders and this file is somewhere else. No Android application for this type of files was found.';
   rsMobileGalleryRefuses = 'The Gallery of Sailfish OS does not open a photo sent by another application. It shows only photos which it finds itself. No Android application for photos was found.';
   rsMobileCopyText = 'Copy as text';

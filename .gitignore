@@ -39,3 +39,6 @@ lib/
 /install/sailfish/toolchain/
 /RPMS/
 /libQt5Pas.so*
+
+# Sources of the bundled library
+!/plugins/wfx/shares/libsmb2/lib/

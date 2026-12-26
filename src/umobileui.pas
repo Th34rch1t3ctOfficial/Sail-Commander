@@ -1576,10 +1576,7 @@ begin
   else MainMenu:= TPopupMenu.Create(frmMain);
   AddItem(rsMobileMenuExit, MM_EXIT);
   AddItem(rsMobileMenuSettings, MM_SETTINGS);
-  if MobileDarkTheme then
-    AddItem(rsMobileMenuDarkToLight, MM_THEME)
-  else
-    AddItem(rsMobileMenuLightToDark, MM_THEME);
+  AddItem(rsMobileMenuTheme, MM_THEME);
   AddItem(rsMobileMenuHelp, MM_HELP);
   MobileHookPopupMenus;
   MainMenu.PopUp(APoint.X, APoint.Y);

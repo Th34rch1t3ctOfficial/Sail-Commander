@@ -32,5 +32,9 @@ Upravit, Kopírovat, Přesunout, Nová složka, Odstranit.
 KOŠ
 Smazané soubory jdou do koše. Podržením prstu na souboru v koši ho obnovíš nebo smažeš trvale.
 
+SDÍLENÉ SLOŽKY
+V místech klepni na Sdílené složky a počítače ve stejné síti se najdou samy. Otevřou se jen
+složky, které jsou na počítači sdílené pro všechny, bez hesla. Obnovení hledá znovu.
+
 SERVERY (FTP, SFTP)
 V místech klepni na Servery a přidej připojení. Připojení se upravují podržením prstu.

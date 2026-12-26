@@ -32,5 +32,9 @@ Edit, Copy, Move, New folder, Delete.
 TRASH
 Deleted files go to the trash. A long press on a file in the trash restores it or deletes it for good.
 
+SHARED FOLDERS
+Tap Shared folders in the places and the computers in the same network are found by themselves.
+Only folders shared for everybody, without a password, can be opened. Refresh searches again.
+
 SERVERS (FTP, SFTP)
 Tap Servers in the places and add a connection. A long press edits it.

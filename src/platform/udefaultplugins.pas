@@ -31,7 +31,7 @@ uses
 
 const
   { Default plugins list version number }
-  pdVersion = 3;
+  pdVersion = 4;
 
 const
   WcxMask = '*.wcx'{$IFDEF CPU64} + ';*.wcx64'{$ENDIF};
@@ -330,6 +330,12 @@ begin
   if gWFXPlugins.IndexOfName('FTP') < 0 then
   begin
     gWFXPlugins.Add('FTP', Folder + 'ftp' + PathDelim + 'ftp.wfx');
+  end;
+
+  if (gWFXPlugins.IndexOfName('SMB') < 0) and
+     mbFileExists(mbExpandFileName(Folder + 'shares' + PathDelim + 'shares.wfx')) then
+  begin
+    gWFXPlugins.Add('SMB', Folder + 'shares' + PathDelim + 'shares.wfx');
   end;
 
   {$IF DEFINED(DARWIN)}

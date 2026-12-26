@@ -11467,14 +11467,6 @@ msgstr ""
 msgid "Settings..."
 msgstr ""
 
-#: ulng.rsmobilemenudarktolight
-msgid "Dark -> Light"
-msgstr ""
-
-#: ulng.rsmobilemenulighttodark
-msgid "Light -> Dark"
-msgstr ""
-
 #: ulng.rsmobilemenuhelp
 msgid "Help"
 msgstr ""
@@ -12282,6 +12274,16 @@ msgstr ""
 #: ulng.rsmobilegalleryrefuses
 msgctxt "ulng.rsmobilegalleryrefuses"
 msgid "The Gallery of Sailfish OS does not open a photo sent by another application. It shows only photos which it finds itself. No Android application for photos was found."
+msgstr ""
+
+#: ulng.rsmobilemenutheme
+msgctxt "ulng.rsmobilemenutheme"
+msgid "Change theme"
+msgstr ""
+
+#: ulng.rsmobileplaceshares
+msgctxt "ulng.rsmobileplaceshares"
+msgid "Shared folders"
 msgstr ""
 
 #: ulng.rsmobilecopied

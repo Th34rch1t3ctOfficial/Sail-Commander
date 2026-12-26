@@ -2714,6 +2714,10 @@ begin
         bConfirmation := focDeleteToTrash in gFileOperationsConfirmations;
     end;
 
+    // The button at the bottom does not ask because the files can be returned
+    // from the trash, but there is no trash on servers and some disks
+    if gMobileMode and not bRecycle then bConfirmation := True;
+
     // Showing delete dialog: to trash or to /dev/null :)
     If bRecycle then
      begin
