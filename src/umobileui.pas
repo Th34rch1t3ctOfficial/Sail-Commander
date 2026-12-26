@@ -2050,6 +2050,10 @@ begin
       with gDirectoryHotlist.HotDir[I] do
         if (Dispatcher = hd_CHANGEPATH) and (Length(HotDirPath) > 0) then
         begin
+          if (Length(APath) > 0) and
+             (IncludeTrailingPathDelimiter(mbExpandFileName(HotDirPath)) = APath) then ASame:= I;
+          // The bookmarks themselves are only in the list of places
+          if AEdit then Continue;
           AItem:= AddItem(HotDirName, I);
           AIcon:= MobileNamedIcon(Icon, MobilePx(BOOKMARK_ICON));
           if Assigned(AIcon) then
@@ -2057,13 +2061,10 @@ begin
             AItem.Bitmap:= AIcon;
             AIcon.Free;
           end;
-          if (Length(APath) > 0) and
-             (IncludeTrailingPathDelimiter(mbExpandFileName(HotDirPath)) = APath) then ASame:= I;
         end;
-    if AMenu.Items.Count = 0 then AddItem(rsMobileBookmarkNone, -4).Enabled:= False;
+    if not AEdit and (AMenu.Items.Count = 0) then AddItem(rsMobileBookmarkNone, -4).Enabled:= False;
     if AEdit then
     begin
-      AddItem('-', -5);
       if ASame >= 0 then
         AddItem(rsMobileBookmarkRemove, -2)
       else

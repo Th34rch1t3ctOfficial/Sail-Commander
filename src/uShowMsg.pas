@@ -140,7 +140,7 @@ procedure msgLoadLng;
 implementation
 
 uses
-  LCLIntf, SysUtils, StdCtrls, Graphics, Math, typinfo, Menus,
+  LCLIntf, LCLType, SysUtils, StdCtrls, Graphics, Math, typinfo, Menus,
   fMsg, uLng, uMobile, Buttons, Controls, uLog, uGlobs, uDebug;
 
 const
@@ -300,6 +300,41 @@ begin
   // Add first 9 items as buttons
   for iIndex:= Low(Buttons) to iCount do
   begin
+    if gMobileMode and (Length(Buttons) > 1) and
+       (Buttons[iIndex] in [msmbOK, msmbYes, msmbNo, msmbCancel]) then
+    begin
+      // The same buttons with icons as in the other dialogs
+      with TBitBtn.Create(frmMsg) do
+      begin
+        AutoSize:= True;
+        Parent:= frmMsg.pnlButtons;
+        Tag:= iIndex;
+        // A question with two answers has the usual buttons, but "Cancel"
+        // would not be clear when it is asked about cancelling
+        if (Length(Buttons) = 2) and (sMsg <> rsMsgCancelOperation) then
+        begin
+          if Buttons[iIndex] in [msmbOK, msmbYes] then
+            Caption:= cLngButton[msmbOK]
+          else
+            Caption:= cLngButton[msmbCancel];
+        end
+        else
+          Caption:= cLngButton[Buttons[iIndex]];
+        if Buttons[iIndex] in [msmbOK, msmbYes] then
+          LoadGlyphFromStock(idButtonOk)
+        else
+          LoadGlyphFromStock(idButtonCancel);
+        Constraints.MinWidth:= MinButtonWidth;
+        OnClick:= frmMsg.ButtonClick;
+        OnMouseUp:= frmMsg.MouseUpEvent;
+        // Tells which button is on the right
+        if Buttons[iIndex] in [msmbOK, msmbYes] then ModalResult:= mrOK;
+        Cancel:= (Buttons[iIndex] = ButEscape);
+        Default:= (Buttons[iIndex] = ButDefault);
+        if Buttons[iIndex] = ButEscape then frmMsg.Escape:= iIndex;
+      end;
+      Continue;
+    end;
     with TButton.Create(frmMsg) do
     begin
 {$IF DEFINED(LCLCOCOA)}

@@ -11918,7 +11918,7 @@ msgstr "Pro tento soubor"
 #: ulng.rsmobilebookmarkremove
 msgctxt "ulng.rsmobilebookmarkremove"
 msgid "Remove this folder from bookmarks"
-msgstr "Odebrat tuto složku ze záložek"
+msgstr "Odebrat záložku"
 
 #: ulng.rsmobileplacetrash
 msgctxt "ulng.rsmobileplacetrash"
@@ -11978,7 +11978,7 @@ msgstr "Záložky"
 #: ulng.rsmobilebookmarkadd
 msgctxt "ulng.rsmobilebookmarkadd"
 msgid "Add this folder"
-msgstr "Přidat tuto složku"
+msgstr "Přidat záložku"
 
 #: ulng.rsmobilebookmarkchoose
 msgctxt "ulng.rsmobilebookmarkchoose"

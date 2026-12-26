@@ -565,8 +565,12 @@ begin
   FEdit.AnchorSideRight.Control:= FPanel;
   FEdit.AnchorSideRight.Side:= asrRight;
   FEdit.AnchorSideTop.Control:= FPanel;
-  FEdit.AnchorSideTop.Side:= asrCenter;
-  FEdit.Anchors:= [akLeft, akTop, akRight];
+  FEdit.AnchorSideTop.Side:= asrTop;
+  FEdit.AnchorSideBottom.Control:= FPanel;
+  FEdit.AnchorSideBottom.Side:= asrBottom;
+  // The same height as the button with the icon
+  FEdit.AutoSize:= False;
+  FEdit.Anchors:= [akLeft, akTop, akRight, akBottom];
   FEdit.BorderSpacing.Left:= MobilePx(12);
   FEdit.Text:= AName;
 
