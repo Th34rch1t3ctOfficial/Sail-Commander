@@ -982,7 +982,7 @@ uses
   uVfsModule, fViewOperations, uMultiListFileSource,
   uFileSourceOperationTypes, uFileSourceCopyOperation, uFileSourceMoveOperation,
   uFileSourceProperty, uFileSourceExecuteOperation, uArchiveFileSource, uThumbFileView,
-  uTouchFileView, uMobile, uMobileLayout,
+  uTouchFileView, uMobile, uMobileLayout, uMobileUI, {$IF DEFINED(UNIX) AND NOT DEFINED(DARWIN) AND NOT DEFINED(HAIKU)}uMobileOpen,{$ENDIF}
   uShellExecute, fSymLink, fHardLink, uExceptions, uUniqueInstance, Clipbrd, ShellCtrls,
   uFileSourceOperationOptionsUI, uDebug, uHotkeyManager, uFileSourceUtil, uTempFileSystemFileSource,
   Laz2_XMLRead, DCOSUtils, DCStrUtils, fOptions, fOptionsFrame, fOptionsToolbar, uClassesEx,
@@ -1016,7 +1016,7 @@ var
 const
   // The size of the tool bar icons which is enlarged in mobile mode,
   // some icons have a different look in the other sizes
-  MOBILE_TOOLBAR_ICON = 24;
+  MOBILE_TOOLBAR_ICON = 32;
 
 var
   FunctionButtonsCaptions: array[0..7] of record
@@ -2450,26 +2450,11 @@ begin
 end;
 
 function MobileViewGlyph(iIconSize: Integer; clBackColor: TColor): TBitmap;
-const
-  VIEW_ICONS: array[0..2] of String = ('cm_columnsview', 'cm_briefview', 'cm_thumbnailsview');
-var
-  I: Integer;
-  AIcons: array[0..2] of TBitmap;
 begin
-  Result := nil;
-  FillChar(AIcons, SizeOf(AIcons), 0);
-  try
-    for I := 0 to 2 do
-    begin
-      AIcons[I] := PixMapManager.LoadBitmapEnhanced(VIEW_ICONS[I], MOBILE_TOOLBAR_ICON, True, clBackColor, nil);
-      if not Assigned(AIcons[I]) then Exit;
-      if iIconSize <> MOBILE_TOOLBAR_ICON then
-        AIcons[I] := StretchBitmap(AIcons[I], iIconSize, clBackColor, True);
-    end;
-    Result := JoinThirds(AIcons);
-  finally
-    for I := 0 to 2 do AIcons[I].Free;
-  end;
+  // A square window with the columns, the list and the thumbnails
+  Result := PixMapManager.GetThemeIcon('mobile-views', 96);
+  if Assigned(Result) and (Result.Width <> iIconSize) then
+    Result := StretchBitmap(Result, iIconSize, clNone, True);
 end;
 
 function TfrmMain.MainToolBarLoadButtonGlyph(ToolItem: TKASToolItem;
@@ -3090,6 +3075,7 @@ constructor TfrmMain.Create(TheOwner: TComponent);
 {$ENDIF}
 begin
   FMainSplitterPos := 50.0;
+  if gMobileMode then MobileHookTabControls;
   inherited Create(TheOwner);
   FCommands := TMainCommands.Create(Self, actionLst);
 

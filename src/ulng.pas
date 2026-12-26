@@ -222,7 +222,8 @@ resourcestring
   rsMobileBookmarkAdd = 'Add this folder';
   rsMobileBookmarkChoose = 'Choose a folder';
   rsMobileBookmarkName = 'Name:';
-  rsMobileBookmarkRename = 'Rename';
+  rsMobileBookmarkIcon = 'Choose an icon';
+  rsMobileBookmarkEdit = 'Edit';
   rsMobileBookmarkUp = 'Move up';
   rsMobileBookmarkDown = 'Move down';
   rsMobileBookmarkDelete = 'Remove';
@@ -235,6 +236,13 @@ resourcestring
   rsMobileSortType = 'Type';
   rsMobilePlaceNetwork = 'Servers (FTP, SFTP)';
   rsMobilePlaceBookmarks = 'Edit bookmarks';
+  rsMobileBookmarkNone = 'No bookmarks';
+  rsMobileBookmarkRemove = 'Remove this folder from bookmarks';
+  rsMobilePlaceTrash = 'Trash';
+  rsMobileTrashRestore = 'Restore';
+  rsMobileTrashDelete = 'Delete permanently';
+  rsMobileTrashDeleteAsk = 'Delete "%s" for good?';
+  rsMobileTrashNone = 'The trash is empty';
   rsMobileMenuExit = 'Exit';
   rsMobileMenuSettings = 'Settings...';
   rsMobileMenuDarkToLight = 'Dark -> Light';
@@ -693,6 +701,7 @@ resourcestring
   rsOpenWithSystem = 'System';
   rsOpenWithUtility = 'Accessories';
   rsOpenWithOther = 'Other';
+  rsMobileOpenSuitable = 'For this file';
   // File properties dialog
   rsPropsFolder = 'Directory';
   rsPropsFile = 'File';

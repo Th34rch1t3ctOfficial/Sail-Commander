@@ -40,7 +40,7 @@ type
 implementation
 
 uses
-  fPackInfoDlg, uMasks, uGlobs;
+  fPackInfoDlg, uMasks, uGlobs, uMobile;
 
 constructor TMultiArchiveExecuteOperation.Create(
                 aTargetFileSource: IFileSource;
@@ -59,7 +59,7 @@ end;
 
 procedure TMultiArchiveExecuteOperation.MainExecute;
 begin
-  if (Verb <> 'properties') and MatchesMaskList(ExecutableFile.Name, gAutoExtractOpenMask) then
+  if (Verb <> 'properties') and (gMobileMode or MatchesMaskList(ExecutableFile.Name, gAutoExtractOpenMask)) then
     FExecuteOperationResult:= fseorYourSelf
   else begin
     FExecuteOperationResult:= ShowPackInfoDlg(FMultiArchiveFileSource, ExecutableFile);

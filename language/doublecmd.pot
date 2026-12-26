@@ -11815,6 +11815,56 @@ msgctxt "ulng.rsmobilesettingsbasics"
 msgid "Basic"
 msgstr ""
 
+#: ulng.rsmobilebookmarknone
+msgctxt "ulng.rsmobilebookmarknone"
+msgid "No bookmarks"
+msgstr ""
+
+#: ulng.rsmobilebookmarkicon
+msgctxt "ulng.rsmobilebookmarkicon"
+msgid "Choose an icon"
+msgstr ""
+
+#: ulng.rsmobilebookmarkedit
+msgctxt "ulng.rsmobilebookmarkedit"
+msgid "Edit"
+msgstr ""
+
+#: ulng.rsmobileopensuitable
+msgctxt "ulng.rsmobileopensuitable"
+msgid "For this file"
+msgstr ""
+
+#: ulng.rsmobilebookmarkremove
+msgctxt "ulng.rsmobilebookmarkremove"
+msgid "Remove this folder from bookmarks"
+msgstr ""
+
+#: ulng.rsmobileplacetrash
+msgctxt "ulng.rsmobileplacetrash"
+msgid "Trash"
+msgstr ""
+
+#: ulng.rsmobiletrashrestore
+msgctxt "ulng.rsmobiletrashrestore"
+msgid "Restore"
+msgstr ""
+
+#: ulng.rsmobiletrashdelete
+msgctxt "ulng.rsmobiletrashdelete"
+msgid "Delete permanently"
+msgstr ""
+
+#: ulng.rsmobiletrashdeleteask
+msgctxt "ulng.rsmobiletrashdeleteask"
+msgid "Delete \"%s\" for good?"
+msgstr ""
+
+#: ulng.rsmobiletrashnone
+msgctxt "ulng.rsmobiletrashnone"
+msgid "The trash is empty"
+msgstr ""
+
 #: ulng.rsmobiletrashempty
 msgctxt "ulng.rsmobiletrashempty"
 msgid "Empty the trash"
@@ -11858,11 +11908,6 @@ msgstr ""
 #: ulng.rsmobilebookmarkname
 msgctxt "ulng.rsmobilebookmarkname"
 msgid "Name:"
-msgstr ""
-
-#: ulng.rsmobilebookmarkrename
-msgctxt "ulng.rsmobilebookmarkrename"
-msgid "Rename"
 msgstr ""
 
 #: ulng.rsmobilebookmarkup

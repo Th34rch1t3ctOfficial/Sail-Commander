@@ -11895,6 +11895,56 @@ msgctxt "ulng.rsmobilesettingsbasics"
 msgid "Basic"
 msgstr "Základní"
 
+#: ulng.rsmobilebookmarknone
+msgctxt "ulng.rsmobilebookmarknone"
+msgid "No bookmarks"
+msgstr "Žádné záložky"
+
+#: ulng.rsmobilebookmarkicon
+msgctxt "ulng.rsmobilebookmarkicon"
+msgid "Choose an icon"
+msgstr "Vybrat ikonu"
+
+#: ulng.rsmobilebookmarkedit
+msgctxt "ulng.rsmobilebookmarkedit"
+msgid "Edit"
+msgstr "Upravit"
+
+#: ulng.rsmobileopensuitable
+msgctxt "ulng.rsmobileopensuitable"
+msgid "For this file"
+msgstr "Pro tento soubor"
+
+#: ulng.rsmobilebookmarkremove
+msgctxt "ulng.rsmobilebookmarkremove"
+msgid "Remove this folder from bookmarks"
+msgstr "Odebrat tuto složku ze záložek"
+
+#: ulng.rsmobileplacetrash
+msgctxt "ulng.rsmobileplacetrash"
+msgid "Trash"
+msgstr "Koš"
+
+#: ulng.rsmobiletrashrestore
+msgctxt "ulng.rsmobiletrashrestore"
+msgid "Restore"
+msgstr "Obnovit"
+
+#: ulng.rsmobiletrashdelete
+msgctxt "ulng.rsmobiletrashdelete"
+msgid "Delete permanently"
+msgstr "Trvale odstranit"
+
+#: ulng.rsmobiletrashdeleteask
+msgctxt "ulng.rsmobiletrashdeleteask"
+msgid "Delete \"%s\" for good?"
+msgstr "Trvale odstranit „%s“? Nepůjde to vrátit."
+
+#: ulng.rsmobiletrashnone
+msgctxt "ulng.rsmobiletrashnone"
+msgid "The trash is empty"
+msgstr "Koš je prázdný"
+
 #: ulng.rsmobiletrashempty
 msgctxt "ulng.rsmobiletrashempty"
 msgid "Empty the trash"
@@ -11939,11 +11989,6 @@ msgstr "Vybrat složku"
 msgctxt "ulng.rsmobilebookmarkname"
 msgid "Name:"
 msgstr "Název:"
-
-#: ulng.rsmobilebookmarkrename
-msgctxt "ulng.rsmobilebookmarkrename"
-msgid "Rename"
-msgstr "Přejmenovat"
 
 #: ulng.rsmobilebookmarkup
 msgctxt "ulng.rsmobilebookmarkup"

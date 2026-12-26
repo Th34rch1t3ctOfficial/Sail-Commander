@@ -228,7 +228,7 @@ type
 implementation
 
 uses
-  Laz2_XMLRead, uKeyboard, uGlobs, uDebug, uDCVersion, uFormCommands,
+  Laz2_XMLRead, uKeyboard, uGlobs, uDebug, uDCVersion, uFormCommands, uMobile, StdCtrls,
   DCOSUtils, DCStrUtils;
 
 const
@@ -1276,6 +1276,17 @@ var
 
 begin
   Form := GetParentForm(Sender as TWinControl);
+  if gMobileMode then
+  begin
+    // Dialogs are inside the main window, they have their own shortcuts
+    if Assigned(Form) and Assigned(Form.ActiveControl) then
+      Form := GetParentForm(Form.ActiveControl, False);
+    if not Assigned(Form) then Exit;
+    // Typing is never a shortcut
+    if ((Form.ActiveControl is TCustomEdit) or (Form.ActiveControl is TCustomComboBox)) and
+       (GetKeyShiftStateEx * [ssCtrl, ssAlt] = []) then
+      Exit;
+  end;
   HMForm := FForms.Find(Form);
   if not Assigned(HMForm) then
     Exit;

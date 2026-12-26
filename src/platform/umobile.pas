@@ -38,6 +38,10 @@ var
      (stored in the early configuration)
   }
   gMobileTheme: Integer = 0;
+  {en
+     Opens a file with an application of the system
+  }
+  gMobileOpenFile: function(const AFileName: String): Boolean = nil;
 
 {en
    Returns @true when running on Sailfish OS.
@@ -392,6 +396,67 @@ begin
 end;
 {$ENDIF}
 
+{$IF DEFINED(LCLQT5)}
+type
+
+  { TMobileKeyFilter }
+
+  {en
+     Keyboard of the phone sends codes of the small letters, a hardware one
+     sends the capital ones. LCL takes the small ones as the function keys,
+     p..z would be F1..F11 (w would delete the selected files).
+  }
+  TMobileKeyFilter = class
+  private
+    FHook: QObject_hookH;
+    function EventFilter(Sender: QObjectH; Event: QEventH): Boolean; cdecl;
+  public
+    constructor Create;
+  end;
+
+var
+  KeyFilter: TMobileKeyFilter = nil;
+
+constructor TMobileKeyFilter.Create;
+begin
+  FHook:= QObject_hook_create(QCoreApplication_instance());
+  QObject_hook_hook_events(FHook, @EventFilter);
+end;
+
+function TMobileKeyFilter.EventFilter(Sender: QObjectH; Event: QEventH): Boolean; cdecl;
+var
+  AText: WideString;
+  AKey: Integer;
+  ANew: QKeyEventH;
+begin
+  Result:= False;
+  case QEvent_type(Event) of
+    QEventKeyPress, QEventKeyRelease, QEventShortcutOverride: ;
+    else Exit;
+  end;
+  AKey:= QKeyEvent_key(QKeyEventH(Event));
+  case AKey of
+    Ord('a')..Ord('z'), $E0..$F6, $F8..$FE: ;
+    else Exit;
+  end;
+  QKeyEvent_text(QKeyEventH(Event), @AText);
+  // The new event has a capital letter, so it goes through this filter
+  ANew:= QKeyEvent_Create(QEvent_type(Event), AKey - 32, QKeyEvent_modifiers(QKeyEventH(Event)),
+                          QKeyEvent_nativeScanCode(QKeyEventH(Event)),
+                          QKeyEvent_nativeVirtualKey(QKeyEventH(Event)),
+                          QKeyEvent_nativeModifiers(QKeyEventH(Event)), @AText,
+                          QKeyEvent_isAutoRepeat(QKeyEventH(Event)),
+                          Word(QKeyEvent_count(QKeyEventH(Event))));
+  try
+    QCoreApplication_sendEvent(Sender, QEventH(ANew));
+    QEvent_setAccepted(Event, QEvent_isAccepted(QEventH(ANew)));
+    Result:= True;
+  finally
+    QKeyEvent_Destroy(ANew);
+  end;
+end;
+{$ENDIF}
+
 procedure MobileSetDarkTheme(ADark: Boolean);
 begin
   if ADark then gMobileTheme:= 1 else gMobileTheme:= 2;
@@ -418,6 +483,7 @@ begin
   if not gMobileMode then Exit;
 {$IF DEFINED(LCLQT5)}
   ApplyQtStyle;
+  if KeyFilter = nil then KeyFilter:= TMobileKeyFilter.Create;
 {$ENDIF}
 end;
 

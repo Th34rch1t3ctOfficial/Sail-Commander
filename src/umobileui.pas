@@ -78,6 +78,28 @@ procedure MobileToggleTheme;
    new menu classes are created, they reset the hook.
 }
 procedure MobileHookPopupMenus;
+{en
+   Measuring of the tab controls does not create windows. Every new window
+   sends the application on Sailfish OS to the background for a moment.
+}
+procedure MobileHookTabControls;
+{en
+   Shows the bookmarks at the given screen position and opens the chosen one,
+   AEdit adds commands which change them.
+}
+procedure MobileShowBookmarkMenu(X, Y: Integer; AEdit: Boolean);
+{en
+   Asks and empties the trash
+}
+procedure MobileEmptyTrash;
+{en
+   Shows what can be done with the whole trash
+}
+procedure MobileShowTrashMenu(X, Y: Integer);
+{en
+   Shows deleted files, they can be restored or deleted for good
+}
+procedure MobileShowTrash;
 
 {en
    Hides the menu bar of a window, Qt keeps it visible otherwise.
@@ -94,14 +116,14 @@ procedure MobileSetupEditor(AForm: TForm; AEditor: TSynEdit;
 implementation
 
 uses
-  StdCtrls, ExtCtrls, Buttons, LCLType, LCLIntf, LCLProc,
-  SynEditWrappedView, SynEditMouseCmds, uPixMapManager,
+  StdCtrls, ExtCtrls, ComCtrls, Buttons, LCLType, LCLIntf, LCLProc,
+  SynEditWrappedView, SynEditMouseCmds, uPixMapManager, uMobileIcons,
   Math, GraphType, IntfGraphics, FPImage, LazUTF8, Process, uGlobsPaths, uGlobs, uLng, uMobile, uEarlyConfig,
   uShowMsg, uTouchFileView, fMain, fOptionsFrame, DateUtils, uFile, uFileView, uFileSource,
   uHotDir, uTrash, uDCUtils, uTypes,
   uFileSystemFileSource, uSearchResultFileSource, uFindFiles, uFindThread, uFileSourceProperty
 {$IF DEFINED(LCLQT5)}
-  , WSLCLClasses, QtWSMenus, qtwidgets, qtobjects, qt5, qtint, QtWSDialogs, InterfaceBase, Dialogs, DCOSUtils, uSysFolders
+  , WSLCLClasses, QtWSMenus, QtWSComCtrls, qtwidgets, qtobjects, qt5, qtint, QtWSDialogs, InterfaceBase, Dialogs, DCOSUtils, uSysFolders, uXdg
 {$ENDIF}
   ;
 
@@ -117,9 +139,11 @@ type
   private
     FImage: TBitmap;
     FDim: Boolean;
+    FDown: Boolean;
     FOnOutsideClick: TNotifyEvent;
   protected
     procedure Paint; override;
+    procedure MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
     procedure MouseUp(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
   public
     constructor CreateFor(AForm: TCustomForm; ADim: Boolean);
@@ -137,6 +161,7 @@ type
     Enabled: Boolean;
     HasSubmenu: Boolean;
     Data: Pointer;
+    Icon: TBitmap;      // Owned by the list
   end;
 
   TMobileRowEvent = procedure(Sender: TObject; AIndex: Integer) of object;
@@ -155,6 +180,9 @@ type
     FDownY, FDownOffset: Integer;
     FCard: Boolean;
     FOnRowClick: TMobileRowEvent;
+    FOnRowLongPress: TMobileRowEvent;
+    tmLongPress: TTimer;
+    procedure tmLongPressTimer(Sender: TObject);
     function RowHeight(AIndex: Integer): Integer;
     function RowTop(AIndex: Integer): Integer;
     function RowAt(Y: Integer): Integer;
@@ -168,12 +196,15 @@ type
     function DoMouseWheel(Shift: TShiftState; WheelDelta: Integer; MousePos: TPoint): Boolean; override;
   public
     constructor Create(AOwner: TComponent); override;
+    destructor Destroy; override;
     procedure Clear;
+    procedure SetIcon(AIndex: Integer; AIcon: TBitmap);
     function Add(AKind: TMobileRowKind; const ATitle: String; const ASubtitle: String = '';
                  AData: Pointer = nil): Integer;
     function PreferredWidth: Integer;
     property Card: Boolean read FCard write FCard;
     property OnRowClick: TMobileRowEvent read FOnRowClick write FOnRowClick;
+    property OnRowLongPress: TMobileRowEvent read FOnRowLongPress write FOnRowLongPress;
   end;
 
   { TMobileMenu }
@@ -189,6 +220,8 @@ type
     FPoint: TPoint;
     FSelected: TMenuItem;
     FDone: Boolean;
+    FLongPress: Boolean;
+    procedure RowLongPress(Sender: TObject; AIndex: Integer);
     procedure Fill;
     procedure Place;
     procedure OutsideClick(Sender: TObject);
@@ -200,7 +233,7 @@ type
   end;
 
   TSettingAction = (saAbout, saHelp, saLanguage, saDateTime, saHidden, saIgnore,
-                    saFontSize, saLog, saAdvanced, saTrash);
+                    saFontSize, saLog, saAdvanced);
 
   TSettingsPage = (spMain, spLanguage, spDateTime, spFontSize, spIgnore, spAdvanced);
 
@@ -257,6 +290,25 @@ type
     destructor Destroy; override;
   end;
 
+  { TMobileTrash }
+
+  {en
+     List of the deleted files
+  }
+  TMobileTrash = class
+  private
+    FOverlay: TMobileOverlay;
+    FList: TMobileList;
+    FItems: TTrashedItems;
+    procedure Fill;
+    procedure RowClick(Sender: TObject; AIndex: Integer);
+    procedure ItemMenu(AIndex: PtrInt);
+    procedure Close(Data: PtrInt);
+  public
+    constructor Create;
+    destructor Destroy; override;
+  end;
+
   { TMobileFindDialog }
 
   TMobileFindDialog = class
@@ -302,6 +354,7 @@ var
   MainMenu: TPopupMenu = nil;
   Settings: TMobileSettings = nil;
   Bookmarks: TMobileBookmarks = nil;
+  Trash: TMobileTrash = nil;
   MarkDialog: TMobileMarkDialog = nil;
   FindDialog: TMobileFindDialog = nil;
 
@@ -417,9 +470,18 @@ begin
   end;
 end;
 
+procedure TMobileOverlay.MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+begin
+  inherited MouseDown(Button, Shift, X, Y);
+  FDown:= True;
+end;
+
 procedure TMobileOverlay.MouseUp(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
 begin
   inherited MouseUp(Button, Shift, X, Y);
+  // The finger which opened a menu by a long press is only released
+  if not FDown then Exit;
+  FDown:= False;
   if Assigned(FOnOutsideClick) then FOnOutsideClick(Self);
 end;
 
@@ -431,10 +493,43 @@ begin
   ControlStyle:= ControlStyle + [csOpaque];
   DoubleBuffered:= True;
   FPressed:= -1;
+  tmLongPress:= TTimer.Create(Self);
+  tmLongPress.Enabled:= False;
+  tmLongPress.Interval:= 550;
+  tmLongPress.OnTimer:= @tmLongPressTimer;
+end;
+
+destructor TMobileList.Destroy;
+begin
+  Clear;
+  inherited Destroy;
+end;
+
+procedure TMobileList.SetIcon(AIndex: Integer; AIcon: TBitmap);
+begin
+  FRows[AIndex].Icon.Free;
+  FRows[AIndex].Icon:= AIcon;
+end;
+
+procedure TMobileList.tmLongPressTimer(Sender: TObject);
+var
+  AIndex: Integer;
+begin
+  tmLongPress.Enabled:= False;
+  AIndex:= FPressed;
+  if AIndex < 0 then Exit;
+  // Releasing of the finger does nothing then
+  FPressed:= -1;
+  Invalidate;
+  if Assigned(FOnRowLongPress) then FOnRowLongPress(Self, AIndex);
 end;
 
 procedure TMobileList.Clear;
+var
+  I: Integer;
 begin
+  tmLongPress.Enabled:= False;
+  for I:= 0 to High(FRows) do FRows[I].Icon.Free;
   SetLength(FRows, 0);
   FOffset:= 0;
   FPressed:= -1;
@@ -453,6 +548,7 @@ begin
   FRows[Result].Enabled:= True;
   FRows[Result].HasSubmenu:= False;
   FRows[Result].Data:= AData;
+  FRows[Result].Icon:= nil;
   Invalidate;
 end;
 
@@ -521,6 +617,7 @@ begin
   for I:= 0 to High(FRows) do
   begin
     W:= Canvas.TextWidth(FRows[I].Title) + MobilePx(64);
+    if Assigned(FRows[I].Icon) then W:= W + FRows[I].Icon.Width + MobilePx(12);
     if W > Result then Result:= W;
   end;
 end;
@@ -589,6 +686,11 @@ begin
               Canvas.Font.Style:= [fsBold]
             else
               Canvas.Font.Style:= [];
+            if Assigned(Icon) then
+            begin
+              Canvas.Draw(AMargin, R.Top + (AHeight - Icon.Height) div 2, Icon);
+              AMargin:= AMargin + Icon.Width + MobilePx(12);
+            end;
             if Length(Subtitle) = 0 then
               Canvas.TextOut(AMargin, R.Top + (AHeight - Canvas.TextHeight('Wg')) div 2, Title)
             else begin
@@ -596,9 +698,10 @@ begin
               Canvas.Font.Color:= ADim;
               Canvas.Font.Height:= -Max(8, (ALine * 2) div 3);
               Canvas.TextOut(AMargin, R.Bottom - Canvas.TextHeight('Wg') - MobilePx(8),
-                             FitText(Subtitle, Canvas, R.Right - AMargin * 3 - MobilePx(24)));
+                             FitText(Subtitle, Canvas, R.Right - AMargin - MobilePx(IfThen(Kind = mrkCheck, 56, 16))));
               Canvas.Font.Assign(Font);
             end;
+            AMargin:= MobilePx(16);
             // Check box
             if Kind = mrkCheck then
             begin
@@ -664,6 +767,7 @@ begin
   if (FPressed >= 0) and ((FRows[FPressed].Kind in [mrkSection, mrkSeparator]) or
                           not FRows[FPressed].Enabled) then
     FPressed:= -1;
+  tmLongPress.Enabled:= (FPressed >= 0) and Assigned(FOnRowLongPress);
   Invalidate;
 end;
 
@@ -674,6 +778,7 @@ begin
   if (not FDragging) and (Abs(Y - FDownY) > MobilePx(8)) then
   begin
     FDragging:= True;
+    tmLongPress.Enabled:= False;
     FPressed:= -1;
     Invalidate;
   end;
@@ -686,6 +791,7 @@ var
 begin
   inherited MouseUp(Button, Shift, X, Y);
   if Button <> mbLeft then Exit;
+  tmLongPress.Enabled:= False;
   AIndex:= FPressed;
   FPressed:= -1;
   Invalidate;
@@ -716,6 +822,12 @@ begin
   FList.Parent:= FOverlay;
   FList.OnRowClick:= @RowClick;
   Fill;
+end;
+
+procedure TMobileMenu.RowLongPress(Sender: TObject; AIndex: Integer);
+begin
+  RowClick(Sender, AIndex);
+  FLongPress:= FDone;
 end;
 
 destructor TMobileMenu.Destroy;
@@ -754,6 +866,11 @@ begin
       AIndex:= FList.Add(mrkItem, StripHotkey(AItem.Caption), EmptyStr, AItem);
     FList.FRows[AIndex].Enabled:= AItem.Enabled;
     FList.FRows[AIndex].HasSubmenu:= AItem.Count > 0;
+    if AItem.HasBitmap then
+    begin
+      FList.SetIcon(AIndex, TBitmap.Create);
+      FList.FRows[AIndex].Icon.Assign(AItem.Bitmap);
+    end;
   end;
   // No separator at the end
   if (Length(FList.FRows) > 0) and (FList.FRows[High(FList.FRows)].Kind = mrkSeparator) then
@@ -823,13 +940,18 @@ begin
   Result:= FSelected;
 end;
 
-function ShowMenuItems(ARoot: TMenuItem; X, Y: Integer): TMenuItem;
+{en
+   @param(ALongPress Set when the item was chosen by a long press)
+}
+function ShowMenuItems(ARoot: TMenuItem; X, Y: Integer; ALongPress: PBoolean = nil): TMenuItem;
 var
   AMenu: TMobileMenu;
 begin
   AMenu:= TMobileMenu.Create(GetHostForm, ARoot, Classes.Point(X, Y));
   try
+    if Assigned(ALongPress) then AMenu.FList.OnRowLongPress:= @AMenu.RowLongPress;
     Result:= AMenu.Execute;
+    if Assigned(ALongPress) then ALongPress^:= AMenu.FLongPress;
   finally
     AMenu.Free;
   end;
@@ -1196,6 +1318,71 @@ begin
 end;
 {$ENDIF}
 
+{$IF DEFINED(LCLQT5)}
+type
+
+  { TMobileWSTabControl }
+
+  TMobileWSTabControl = class(TQtWSCustomTabControl)
+  published
+    class function GetDefaultClientRect(const AWinControl: TWinControl;
+      const aLeft, aTop, aWidth, aHeight: Integer; var aClientRect: TRect): Boolean; override;
+  end;
+
+class function TMobileWSTabControl.GetDefaultClientRect(const AWinControl: TWinControl;
+  const aLeft, aTop, aWidth, aHeight: Integer; var aClientRect: TRect): Boolean;
+var
+  ASize: TSize;
+  ATabs: TCustomTabControl;
+  ABar: QTabBarH;
+  AText: WideString = 'TabSheet1';
+begin
+  if not (AWinControl is TCustomTabControl) or (AWinControl is TTabControl) then
+    Exit(inherited GetDefaultClientRect(AWinControl, aLeft, aTop, aWidth, aHeight, aClientRect));
+  Result:= False;
+  if AWinControl.HandleAllocated and
+     not (TQtWidget(AWinControl.Handle).testAttribute(QtWA_PendingResizeEvent) or
+          not TQtWidget(AWinControl.Handle).testAttribute(QtWA_Mapped)) then Exit;
+  Result:= True;
+  ATabs:= TCustomTabControl(AWinControl);
+  aClientRect:= Classes.Rect(0, 0, ATabs.Width, ATabs.Height);
+  if ATabs.ShowTabs then
+  begin
+    // The size of a tab bar is known without showing it
+    ABar:= QTabBar_Create(nil);
+    try
+      QTabBar_addTab(ABar, @AText);
+      ASize:= Default(TSize);
+      QWidget_sizeHint(ABar, @ASize);
+    finally
+      QTabBar_Destroy(ABar);
+    end;
+    if ATabs.TabPosition in [tpTop, tpBottom] then
+      aClientRect.Bottom:= Max(0, aClientRect.Bottom - ASize.cy)
+    else
+      aClientRect.Right:= Max(0, aClientRect.Right - ASize.cx);
+  end;
+end;
+{$ENDIF}
+
+procedure MobileHookTabControls;
+{$IF DEFINED(LCLQT5)}
+var
+  AClass: TClass;
+begin
+  // The class is registered with its first instance, the constructor would
+  // measure it already
+  TPageControl.NewInstance.FreeInstance;
+  for AClass in [TCustomTabControl, TPageControl] do
+    PatchVmt(FindWSRegistered(TComponentClass(AClass)),
+             TQtWSCustomTabControl.MethodAddress('GetDefaultClientRect'),
+             TMobileWSTabControl.MethodAddress('GetDefaultClientRect'));
+end;
+{$ELSE}
+begin
+end;
+{$ENDIF}
+
 procedure MobileHookPopupMenus;
 begin
 {$IF DEFINED(LCLQT5)}
@@ -1394,6 +1581,20 @@ begin
         Result.Add(frmMain.Drives[I]^.Path);
 end;
 
+procedure MobileEmptyTrash;
+var
+  ASize: String;
+  AMounts: TStringList;
+begin
+  AMounts:= TrashMounts;
+  try
+    ASize:= cnvFormatFileSize(GetTrashSize(AMounts), uoscHeader);
+    if msgYesNo(rsMobileTrashAsk + ' (' + ASize + ')') then EmptyTrash(AMounts);
+  finally
+    AMounts.Free;
+  end;
+end;
+
 procedure TMobileSettings.FillMain;
 
   procedure AddItem(const ATitle, ASubtitle: String; AAction: TSettingAction);
@@ -1409,8 +1610,6 @@ procedure TMobileSettings.FillMain;
     FList.FRows[AIndex].Checked:= AChecked;
   end;
 
-var
-  AMounts: TStringList;
 begin
   FList.Add(mrkBack, '‹  ' + rsMobileSettings);
   FList.Add(mrkSection, rsMobileSettingsAbout);
@@ -1425,12 +1624,6 @@ begin
   AddItem(rsMobileSettingsIgnore, rsMobileSettingsIgnoreHint, saIgnore);
   AddItem(rsMobileSettingsFontSize, IntToStr(gFonts[dcfMain].Size), saFontSize);
   AddCheck(rsMobileSettingsLog, rsMobileSettingsLogHint, saLog, gLogFile);
-  AMounts:= TrashMounts;
-  try
-    AddItem(rsMobileTrashEmpty, cnvFormatFileSize(GetTrashSize(AMounts), uoscHeader), saTrash);
-  finally
-    AMounts.Free;
-  end;
   FList.Add(mrkSection, rsMobileSettingsMore);
   AddItem(rsMobileSettingsAllOptions, rsMobileSettingsAllOptionsHint, saAdvanced);
 end;
@@ -1586,8 +1779,6 @@ begin
 end;
 
 procedure TMobileSettings.RowClick(Sender: TObject; AIndex: Integer);
-var
-  AMounts: TStringList;
 begin
   if FList.FRows[AIndex].Kind = mrkBack then
   begin
@@ -1624,17 +1815,6 @@ begin
         SaveGlobs;
         Fill;
       end;
-    saTrash:
-      if msgYesNo(rsMobileTrashAsk) then
-      begin
-        AMounts:= TrashMounts;
-        try
-          EmptyTrash(AMounts);
-        finally
-          AMounts.Free;
-        end;
-        Fill;
-      end;
     saAdvanced: ShowPage(spAdvanced);
   end;
 end;
@@ -1647,9 +1827,13 @@ end;
 
 { TMobileBookmarks }
 
+function AddBookmark(const AFolder: String): Boolean; forward;
+function EditBookmark(AIndex: Integer): Boolean; forward;
+
 const
   BOOKMARK_ADD = -1;
   BOOKMARK_CHOOSE = -2;
+  BOOKMARK_ICON = 32;
 
 constructor TMobileBookmarks.Create(const APath: String);
 
@@ -1683,7 +1867,7 @@ begin
   FList.Align:= alClient;
   FList.OnRowClick:= @RowClick;
   FMenu:= TPopupMenu.Create(FOverlay);
-  AddItem(rsMobileBookmarkRename, 1);
+  AddItem(rsMobileBookmarkEdit, 1);
   AddItem(rsMobileBookmarkUp, 2);
   AddItem(rsMobileBookmarkDown, 3);
   AddItem(rsMobileBookmarkDelete, 4);
@@ -1713,7 +1897,8 @@ begin
   for I:= 0 to gDirectoryHotlist.Count - 1 do
     with gDirectoryHotlist.HotDir[I] do
       if Dispatcher = hd_CHANGEPATH then
-        FList.Add(mrkItem, HotDirName, HotDirPath, Pointer(PtrInt(I)));
+        FList.SetIcon(FList.Add(mrkItem, HotDirName, HotDirPath, Pointer(PtrInt(I))),
+                      MobileNamedIcon(Icon, MobilePx(BOOKMARK_ICON)));
   FList.SetOffset(AOffset);
 end;
 
@@ -1721,25 +1906,43 @@ procedure TMobileBookmarks.Changed;
 begin
   SaveGlobs;
   Fill;
-  if frmMain.FrameLeft is TTouchFileView then TTouchFileView(frmMain.FrameLeft).ReloadPlaces;
-  if frmMain.FrameRight is TTouchFileView then TTouchFileView(frmMain.FrameRight).ReloadPlaces;
 end;
 
 procedure TMobileBookmarks.AddFolder(const AFolder: String);
+begin
+  if AddBookmark(AFolder) then Changed;
+end;
+
+function AddBookmark(const AFolder: String): Boolean;
 var
   ADir: THotDir;
   AName: String;
 begin
   AName:= ExtractFileName(ExcludeTrailingPathDelimiter(AFolder));
   if AName = EmptyStr then AName:= AFolder;
-  if not ShowInputQuery(rsMobileBookmarks, rsMobileBookmarkName, AName) then Exit;
-  if Trim(AName) = EmptyStr then Exit;
+  Result:= ShowInputQuery(rsMobileBookmarks, rsMobileBookmarkName, AName) and (Trim(AName) <> EmptyStr);
+  if not Result then Exit;
   ADir:= THotDir.Create;
   ADir.Dispatcher:= hd_CHANGEPATH;
   ADir.HotDirName:= Trim(AName);
   ADir.HotDirPath:= AFolder;
   gDirectoryHotlist.Add(ADir);
-  Changed;
+  SaveGlobs;
+end;
+
+function EditBookmark(AIndex: Integer): Boolean;
+var
+  AName, AIcon: String;
+begin
+  with gDirectoryHotlist.HotDir[AIndex] do
+  begin
+    AName:= HotDirName;
+    AIcon:= Icon;
+    Result:= MobileEditBookmark(AName, AIcon);
+    if not Result then Exit;
+    HotDirName:= AName;
+    Icon:= AIcon;
+  end;
 end;
 
 function TMobileBookmarks.Neighbour(AIndex, ADelta: Integer): Integer;
@@ -1785,17 +1988,11 @@ end;
 
 procedure TMobileBookmarks.MenuClick(Sender: TObject);
 var
-  AName: String;
   AOther: Integer;
 begin
   if (FIndex < 0) or (FIndex >= gDirectoryHotlist.Count) then Exit;
   case TMenuItem(Sender).Tag of
-    1: begin
-         AName:= gDirectoryHotlist.HotDir[FIndex].HotDirName;
-         if not ShowInputQuery(rsMobileBookmarks, rsMobileBookmarkName, AName) then Exit;
-         if Trim(AName) = EmptyStr then Exit;
-         gDirectoryHotlist.HotDir[FIndex].HotDirName:= Trim(AName);
-       end;
+    1: if not EditBookmark(FIndex) then Exit;
     2, 3:
        begin
          if TMenuItem(Sender).Tag = 2 then
@@ -1820,6 +2017,231 @@ procedure MobileShowBookmarks(const APath: String);
 begin
   if Assigned(Bookmarks) then Exit;
   Bookmarks:= TMobileBookmarks.Create(APath);
+end;
+
+procedure MobileShowBookmarkMenu(X, Y: Integer; AEdit: Boolean);
+var
+  AMenu: TPopupMenu;
+  AItem: TMenuItem;
+  APath: String = '';
+  I, AIndex: Integer;
+  ASame: Integer = -1;
+
+  function AddItem(const ACaption: String; ATag: Integer): TMenuItem;
+  begin
+    Result:= TMenuItem.Create(AMenu);
+    Result.Caption:= StringReplace(ACaption, '&', '&&', [rfReplaceAll]);
+    Result.Tag:= ATag;
+    AMenu.Items.Add(Result);
+  end;
+
+var
+  AView: TTouchFileView;
+  ALongPress: Boolean;
+  AIcon: TBitmap;
+begin
+  if not (frmMain.ActiveFrame is TTouchFileView) then Exit;
+  AView:= TTouchFileView(frmMain.ActiveFrame);
+  if TFileSystemFileSource.ClassNameIs(AView.FileSource.ClassName) and not AView.PlacesMode then
+    APath:= AView.CurrentPath;
+  AMenu:= TPopupMenu.Create(nil);
+  try
+    for I:= 0 to gDirectoryHotlist.Count - 1 do
+      with gDirectoryHotlist.HotDir[I] do
+        if (Dispatcher = hd_CHANGEPATH) and (Length(HotDirPath) > 0) then
+        begin
+          AItem:= AddItem(HotDirName, I);
+          AIcon:= MobileNamedIcon(Icon, MobilePx(BOOKMARK_ICON));
+          if Assigned(AIcon) then
+          begin
+            AItem.Bitmap:= AIcon;
+            AIcon.Free;
+          end;
+          if (Length(APath) > 0) and
+             (IncludeTrailingPathDelimiter(mbExpandFileName(HotDirPath)) = APath) then ASame:= I;
+        end;
+    if AMenu.Items.Count = 0 then AddItem(rsMobileBookmarkNone, -4).Enabled:= False;
+    if AEdit then
+    begin
+      AddItem('-', -5);
+      if ASame >= 0 then
+        AddItem(rsMobileBookmarkRemove, -2)
+      else
+        AddItem(rsMobileBookmarkAdd, -1).Enabled:= Length(APath) > 0;
+      AddItem(rsMobilePlaceBookmarks, -3);
+    end;
+    AItem:= ShowMenuItems(AMenu.Items, X, Y, @ALongPress);
+    if AItem = nil then Exit;
+    AIndex:= AItem.Tag;
+    if ALongPress and (AIndex >= 0) then
+    begin
+      // The name and the icon of the bookmark, its menu is shown again then
+      AMenu.Items.Clear;
+      AddItem(rsMobileBookmarkEdit, 1);
+      if Assigned(ShowMenuItems(AMenu.Items, X, Y)) and EditBookmark(AIndex) then SaveGlobs;
+      MobileShowBookmarkMenu(X, Y, AEdit);
+      Exit;
+    end;
+  finally
+    AMenu.Free;
+  end;
+  case AIndex of
+    -1: AddBookmark(APath);
+    -2: begin
+          gDirectoryHotlist.DeleteHotDir(ASame);
+          SaveGlobs;
+        end;
+    -3: MobileShowBookmarks(APath);
+    else if AIndex >= 0 then
+      AView.OpenFolder(mbExpandFileName(gDirectoryHotlist.HotDir[AIndex].HotDirPath));
+  end;
+end;
+
+procedure MobileShowTrashMenu(X, Y: Integer);
+var
+  AMenu: TPopupMenu;
+  AItem: TMenuItem;
+begin
+  AMenu:= TPopupMenu.Create(nil);
+  try
+    AItem:= TMenuItem.Create(AMenu);
+    AItem.Caption:= rsMobileTrashEmpty;
+    AMenu.Items.Add(AItem);
+    AItem:= ShowMenuItems(AMenu.Items, X, Y);
+  finally
+    AMenu.Free;
+  end;
+  if Assigned(AItem) then MobileEmptyTrash;
+end;
+
+{ TMobileTrash }
+
+constructor TMobileTrash.Create;
+var
+  ASpace: TPanel;
+begin
+  FOverlay:= TMobileOverlay.CreateFor(frmMain, False);
+  // Space for the display cutout
+  ASpace:= TPanel.Create(FOverlay);
+  ASpace.BevelOuter:= bvNone;
+  ASpace.Color:= clBlack;
+  ASpace.ParentBackground:= False;
+  ASpace.Height:= MobileTopMargin;
+  ASpace.Align:= alTop;
+  ASpace.Visible:= MobileTopMargin > 0;
+  ASpace.Parent:= FOverlay;
+  FList:= TMobileList.Create(FOverlay);
+  FList.Parent:= FOverlay;
+  FList.Align:= alClient;
+  FList.OnRowClick:= @RowClick;
+  FList.OnRowLongPress:= @RowClick;
+  Fill;
+  FOverlay.Show;
+  FOverlay.BringToFront;
+end;
+
+destructor TMobileTrash.Destroy;
+begin
+  FOverlay.Free;
+  inherited Destroy;
+end;
+
+procedure TMobileTrash.Fill;
+var
+  AFile: TFile;
+  AMounts: TStringList;
+  AName, AFolder: String;
+  I, AIndex, AOffset: Integer;
+begin
+  AMounts:= TrashMounts;
+  try
+    FItems:= ListTrash(AMounts);
+  finally
+    AMounts.Free;
+  end;
+  AOffset:= FList.FOffset;
+  FList.Clear;
+  FList.Add(mrkBack, '‹  ' + rsMobilePlaceTrash);
+  if Length(FItems) = 0 then
+    FList.FRows[FList.Add(mrkItem, rsMobileTrashNone)].Enabled:= False;
+  for I:= 0 to High(FItems) do
+  begin
+    AName:= ExtractFileName(FItems[I].Original);
+    if Length(AName) = 0 then AName:= ExtractFileName(FItems[I].Data);
+    AFolder:= ExtractFileDir(FItems[I].Original);
+    if Length(FItems[I].Deleted) > 0 then
+      AFolder:= Copy(FItems[I].Deleted, 1, 16) + '  ' + AFolder;
+    AIndex:= FList.Add(mrkItem, AName, AFolder, Pointer(PtrInt(I)));
+    try
+      AFile:= TFileSystemFileSource.CreateFileFromFile(FItems[I].Data);
+      try
+        FList.SetIcon(AIndex, PixMapManager.GetBitmap(
+          PixMapManager.GetIconByFile(AFile, True, True, sim_all_and_exe)));
+      finally
+        AFile.Free;
+      end;
+    except
+      // Deleted meanwhile
+      on EFileNotFound do ;
+    end;
+  end;
+  FList.SetOffset(AOffset);
+end;
+
+procedure TMobileTrash.RowClick(Sender: TObject; AIndex: Integer);
+begin
+  if FList.FRows[AIndex].Kind = mrkBack then
+    Application.QueueAsyncCall(@Close, 0)
+  else
+    // The list is filled again, so not from its own event
+    Application.QueueAsyncCall(@ItemMenu, AIndex);
+end;
+
+procedure TMobileTrash.ItemMenu(AIndex: PtrInt);
+var
+  P: TPoint;
+  AMenu: TPopupMenu;
+  AItem: TMenuItem;
+  AFiles: TTrashedItems;
+  AChoice: Integer = -1;
+begin
+  P:= FList.ClientToScreen(Classes.Point(MobilePx(48), FList.RowTop(AIndex) + FList.RowHeight(AIndex)));
+  AMenu:= TPopupMenu.Create(nil);
+  try
+    AItem:= TMenuItem.Create(AMenu);
+    AItem.Caption:= rsMobileTrashRestore;
+    AMenu.Items.Add(AItem);
+    AItem:= TMenuItem.Create(AMenu);
+    AItem.Caption:= rsMobileTrashDelete;
+    AMenu.Items.Add(AItem);
+    SetLength(AFiles, 1);
+    AFiles[0]:= FItems[PtrInt(FList.FRows[AIndex].Data)];
+    AMenu.Items[0].Enabled:= Length(AFiles[0].Original) > 0;
+    AItem:= ShowMenuItems(AMenu.Items, P.X, P.Y);
+    if Assigned(AItem) then AChoice:= AItem.MenuIndex;
+  finally
+    AMenu.Free;
+  end;
+  case AChoice of
+    0: if RestoreTrashedItems(AFiles) = 0 then msgError(rsMobileUndoFailed);
+    1: begin
+         if not msgYesNo(Format(rsMobileTrashDeleteAsk, [FList.FRows[AIndex].Title])) then Exit;
+         DeleteTrashedItem(AFiles[0]);
+       end;
+    else Exit;
+  end;
+  Fill;
+end;
+
+procedure TMobileTrash.Close(Data: PtrInt);
+begin
+  if Trash = Self then Trash:= nil;
+  Free;
+end;
+
+procedure MobileShowTrash;
+begin
+  if Trash = nil then Trash:= TMobileTrash.Create;
 end;
 
 { TMobileMarkDialog }

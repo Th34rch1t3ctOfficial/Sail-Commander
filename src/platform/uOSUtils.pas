@@ -235,7 +235,7 @@ procedure NotifyPlatformCleanupResources(const context: PtrUInt); inline;
 implementation
 
 uses
-  StrUtils, uFileProcs, FileUtil, uDCUtils, DCOSUtils, DCStrUtils, uGlobs, uLng,
+  StrUtils, uFileProcs, FileUtil, uDCUtils, DCOSUtils, DCStrUtils, uGlobs, uLng, uMobile,
   fConfirmCommandLine, uLog, DCConvertEncoding, LazUTF8
   {$IF DEFINED(MSWINDOWS)}
   , Windows, Shlwapi, WinRT.Classes, uMyWindows, JwaWinNetWk,
@@ -519,6 +519,8 @@ begin
   begin
     Result:= ExecuteCommand(sCmdLine, [], mbGetCurrentDir);
   end
+  else if Assigned(gMobileOpenFile) and mbFileExists(sCmdLine) then
+    Result:= gMobileOpenFile(sCmdLine)
   else begin
   {$IF DEFINED(LINUX)}
   if (DesktopEnv = DE_FLATPAK) then

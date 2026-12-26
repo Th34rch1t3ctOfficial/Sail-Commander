@@ -42,7 +42,7 @@ type
 implementation
 
 uses
-  fPackInfoDlg, uMasks, uGlobs;
+  fPackInfoDlg, uMasks, uGlobs, uMobile;
 
 procedure TWcxArchiveExecuteOperation.DoReloadFileSources;
 begin
@@ -66,7 +66,7 @@ end;
 
 procedure TWcxArchiveExecuteOperation.MainExecute;
 begin
-  if (Verb <> 'properties') and MatchesMaskList(ExecutableFile.Name, gAutoExtractOpenMask) then
+  if (Verb <> 'properties') and (gMobileMode or MatchesMaskList(ExecutableFile.Name, gAutoExtractOpenMask)) then
     FExecuteOperationResult:= fseorYourSelf
   else begin
     FExecuteOperationResult:= ShowPackInfoDlg(FWcxArchiveFileSource, ExecutableFile);

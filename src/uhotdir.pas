@@ -96,6 +96,7 @@ type
     FHotDirTargetSort: longint;
     FHotDirExistingState: TExistingState;
     FGroupNumber : integer;
+    FIcon: string;
   public
     constructor Create;
     procedure CopyToHotDir(var DestinationHotDir: THotDir);
@@ -107,6 +108,8 @@ type
     property HotDirTargetSort: longint read FHotDirTargetSort write FHotDirTargetSort;
     property HotDirExisting: TExistingState read FHotDirExistingState write FHotDirExistingState;
     property GroupNumber: integer read FGroupNumber write FGroupNumber;
+    {en Icon chosen on a phone, a name in the theme or a path }
+    property Icon: string read FIcon write FIcon;
   end;
 
   { TDirectoryHotlist }
@@ -199,6 +202,7 @@ begin
   DestinationHotDir.HotDirTargetSort := FHotDirTargetSort;
   DestinationHotDir.HotDirExisting := FHotDirExistingState;
   DestinationHotDir.GroupNumber := FGroupNumber;
+  DestinationHotDir.Icon := FIcon;
 end;
 
 { TDirectoryHotlist.Create }
@@ -671,6 +675,7 @@ begin
                 begin
                   LocalHotDir.HotDirPathSort := AConfig.GetAttr(Anode, 'PathSort', 0);
                   LocalHotDir.HotDirTarget := AConfig.GetAttr(ANode, 'Target', '');
+                  LocalHotDir.Icon := AConfig.GetAttr(ANode, 'Icon', '');
                   LocalHotDir.HotDirTargetSort := AConfig.GetAttr(Anode, 'TargetSort', 0);
                   if Pos('://', LocalHotDir.HotDirPath) = 0 then LocalHotDir.HotDirPath:=ExcludeBackPathDelimiter(LocalHotDir.HotDirPath);
                   if Pos('://', LocalHotDir.HotDirTarget) = 0 then LocalHotDir.HotDirTarget:=ExcludeBackPathDelimiter(LocalHotDir.HotDirTarget);
@@ -740,6 +745,7 @@ begin
         AConfig.SetAttr(SubNode, 'Name', HotDir[Index].HotDirName);
         AConfig.SetAttr(SubNode, 'Path', HotDir[Index].HotDirPath);
         if HotDir[Index].HotDirTarget <> '' then AConfig.SetAttr(SubNode, 'Target', HotDir[Index].HotDirTarget);
+        if HotDir[Index].Icon <> '' then AConfig.SetAttr(SubNode, 'Icon', HotDir[Index].Icon);
         if HotDir[Index].HotDirPathSort <> 0 then AConfig.SetAttr(SubNode, 'PathSort', HotDir[Index].HotDirPathSort);
         if HotDir[Index].HotDirTargetSort <> 0 then AConfig.SetAttr(SubNode, 'TargetSort', HotDir[Index].HotDirTargetSort);
       end;

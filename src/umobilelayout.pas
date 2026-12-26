@@ -29,13 +29,6 @@ uses
   Classes, SysUtils, Types, Graphics;
 
 {en
-   Joins three pictures: the first third of the first one,
-   the second third of the second one and the last third of the third one.
-   The pictures are not freed.
-}
-function JoinThirds(const ABitmaps: array of TBitmap): TBitmap;
-
-{en
    Applies mobile layout to the main window,
    should be called when the main window view has been updated.
 }
@@ -49,7 +42,7 @@ implementation
 uses
   Controls, ComCtrls, ButtonPanel, StdCtrls, EditBtn, GroupedEdit, Buttons, Forms, Menus, ExtCtrls, Math, LCLType, LMessages, uGlobs, uMobile, uFilePanelSelect,
   uPixMapManager, IntfGraphics, GraphType, FPImage, uTouchFileView,
-  uOperationsManager, uFileSourceOperation, uFileSorting, uFileFunctions, uLng, KASToolBar, KASToolItems, uKASToolItemsExtended, uMobileUI, uTrash, uShowMsg, fMain
+  uOperationsManager, uFileSourceOperation, uFileSorting, uFileFunctions, uLng, KASToolBar, KASToolItems, uKASToolItemsExtended, uMobileUI, uTrash, uFileSystemFileSource, uSysFolders, uShowMsg, fMain
 {$IF DEFINED(LCLQT5)}
   , qtwidgets, qt5
 {$ENDIF}
@@ -60,10 +53,15 @@ const
   MOBILE_COMMANDS: array[0..4] of String = ('cm_Edit', 'cm_Copy', 'cm_Rename', 'cm_MakeDir', 'cm_Delete');
 
   KEYS_HEIGHT = 56;
-  PROGRESS_HEIGHT = 12;
+  // The green line and the space around it
+  PROGRESS_HEIGHT = 6;
 
   // Side bar buttons from the top to the bottom
-  SIDE_BUTTONS: array[0..3] of (sbSwitch, sbEqual) = (sbEqual, sbSwitch, sbSwitch, sbSwitch);
+  // (the signs above the arrows are those above the panels on a desktop, from
+  // the bottom to the top). The arrows are used the most, so they are the last
+  // ones, close to the thumb.
+  SIDE_BUTTONS: array[0..7] of (sbSwitch, sbEqual, sbBookmarks, sbRoot, sbParent, sbHome) =
+    (sbEqual, sbHome, sbParent, sbRoot, sbBookmarks, sbSwitch, sbSwitch, sbSwitch);
 
 type
 
@@ -78,6 +76,7 @@ type
     FPressed: Integer;
     function GetButtonAt(X, Y: Integer): Integer;
     function GetButtonRect(AIndex: Integer): TRect;
+    procedure FolderClick(AIndex: Integer);
   protected
     procedure Paint; override;
     procedure MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
@@ -104,6 +103,7 @@ type
   }
   TMobileProgressStrip = class(TCustomControl)
   private
+    FActive: Boolean;
     FProgress: Double;
   protected
     procedure Paint; override;
@@ -199,6 +199,7 @@ type
     procedure HideMainMenu(Data: PtrInt);
     procedure KeysResize(Sender: TObject);
     procedure CloseOperations(Data: PtrInt);
+    procedure TopSpaceClick(Sender: TObject);
     procedure UpdateMainView(Data: PtrInt);
     procedure RunTestCommand(Data: PtrInt);
     procedure TestTimer(Sender: TObject);
@@ -270,18 +271,18 @@ var
   H: Integer;
 begin
   Canvas.Brush.Style:= bsSolid;
-  Canvas.Brush.Color:= Color;
+  Canvas.Brush.Color:= clBtnFace;
   Canvas.FillRect(ClientRect);
+  if not FActive then Exit;
   H:= Max(2, MobilePx(4));
   R:= Classes.Rect(0, (ClientHeight - H) div 2, ClientWidth, (ClientHeight - H) div 2 + H);
-  DrawProgress(Canvas, R, FProgress, ColorToRGB(Color), clWhite);
+  DrawProgress(Canvas, R, FProgress, ColorToRGB(clBtnFace), ColorToRGB(clBtnText));
 end;
 
 procedure TMobileProgressStrip.MouseUp(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
 begin
   inherited MouseUp(Button, Shift, X, Y);
-  if (Button = mbLeft) and not Assigned(LayoutHelper.FOperations) then
-    LayoutHelper.FOperations:= TMobileOperationsDialog.Create;
+  if Button = mbLeft then LayoutHelper.TopSpaceClick(Self);
 end;
 
 { TMobileUndoBar }
@@ -599,6 +600,13 @@ begin
   if Assigned(frmMain) then frmMain.UpdateWindowView;
 end;
 
+procedure TLayoutHelper.TopSpaceClick(Sender: TObject);
+begin
+  // The line is thin, so the whole space above the tool bar can be tapped
+  if FProgress.FActive and not Assigned(FOperations) then
+    FOperations:= TMobileOperationsDialog.Create;
+end;
+
 procedure TLayoutHelper.CloseOperations(Data: PtrInt);
 begin
   FreeAndNil(FOperations);
@@ -623,9 +631,10 @@ begin
     for I:= 0 to AList.Count - 1 do
       AProgress:= AProgress + TOperationsManagerItem(AList[I]).Operation.Progress;
     if AList.Count > 0 then AProgress:= AProgress / AList.Count;
-    if FProgress.Visible <> (AList.Count > 0) then
+    if FProgress.FActive <> (AList.Count > 0) then
     begin
-      FProgress.Visible:= (AList.Count > 0);
+      FProgress.FActive:= (AList.Count > 0);
+      FProgress.Invalidate;
     end;
     if AList.Count = 0 then
     begin
@@ -707,6 +716,9 @@ var
 begin
   AHeight:= Min(MobilePx(44), ClientHeight div Length(SIDE_BUTTONS));
   Result:= Classes.Rect(0, AIndex * AHeight, ClientWidth, (AIndex + 1) * AHeight);
+  // The arrows are at the bottom, the other ones at the top
+  if SIDE_BUTTONS[AIndex] = sbSwitch then
+    OffsetRect(Result, 0, ClientHeight - Length(SIDE_BUTTONS) * AHeight);
 end;
 
 function TMobileSideBar.GetButtonAt(X, Y: Integer): Integer;
@@ -722,6 +734,7 @@ end;
 
 procedure TMobileSideBar.Paint;
 var
+  S: String;
   R: TRect;
   I, W, H, CX, CY, D: Integer;
   ABackColor, ATextColor: TColor;
@@ -777,6 +790,28 @@ begin
                            Classes.Point(CX - D * (H div 2), CY + H)]);
           Canvas.Pen.Width:= Max(1, MobilePx(3) div 2);
         end;
+      sbBookmarks:
+        begin
+          // Star
+          D:= (W * 3) div 4;
+          Canvas.Line(CX, CY - D, CX, CY + D);
+          Canvas.Line(CX - (D * 7) div 8, CY - D div 2, CX + (D * 7) div 8, CY + D div 2);
+          Canvas.Line(CX - (D * 7) div 8, CY + D div 2, CX + (D * 7) div 8, CY - D div 2);
+        end;
+      else begin
+        case SIDE_BUTTONS[I] of
+          sbRoot: S:= PathDelim;
+          sbParent: S:= '..';
+          else S:= '~';
+        end;
+        Canvas.Brush.Style:= bsClear;
+        Canvas.Font.PixelsPerInch:= Screen.PixelsPerInch;
+        Canvas.Font.Height:= -MobilePx(20);
+        Canvas.Font.Style:= [fsBold];
+        Canvas.Font.Color:= ATextColor;
+        Canvas.TextOut(CX - Canvas.TextWidth(S) div 2, CY - Canvas.TextHeight(S) div 2, S);
+        Canvas.Brush.Style:= bsSolid;
+      end;
     end;
   end;
 end;
@@ -788,6 +823,39 @@ begin
   begin
     FPressed:= GetButtonAt(X, Y);
     Invalidate;
+  end;
+end;
+
+procedure TMobileSideBar.FolderClick(AIndex: Integer);
+var
+  P: TPoint;
+  R: TRect;
+  AView: TTouchFileView;
+begin
+  AView:= TTouchFileView(frmMain.ActiveFrame);
+  case SIDE_BUTTONS[AIndex] of
+    sbBookmarks:
+      begin
+        R:= GetButtonRect(AIndex);
+        if frmMain.SelectedPanel = fpLeft then
+          P:= ClientToScreen(Classes.Point(R.Left, R.Top))
+        else
+          P:= ClientToScreen(Classes.Point(R.Right, R.Top));
+        MobileShowBookmarkMenu(P.X, P.Y, True);
+      end;
+    sbRoot:
+      if AView.PlacesMode or TFileSystemFileSource.ClassNameIs(AView.FileSource.ClassName) then
+        AView.OpenFolder(PathDelim)
+      else
+        // Root of the archive or of the server
+        AView.CurrentPath:= AView.FileSource.GetRootDir;
+    sbHome:
+      AView.OpenFolder(GetHomeDir);
+    sbParent:
+      if AView.PlacesMode then
+        AView.HidePlaces
+      else
+        AView.ChangePathToParent(True);
   end;
 end;
 
@@ -805,7 +873,15 @@ begin
     begin
       case SIDE_BUTTONS[APressed] of
         sbSwitch: frmMain.Commands.cm_FocusSwap([]);
-        sbEqual:  frmMain.Commands.cm_TargetEqualSource([]);
+        sbEqual:
+          // The list of places is shown there too, not the folder below it
+          if (frmMain.ActiveFrame is TTouchFileView) and TTouchFileView(frmMain.ActiveFrame).PlacesMode and
+             (frmMain.NotActiveFrame is TTouchFileView) then
+            TTouchFileView(frmMain.NotActiveFrame).ShowPlaces
+          else
+            frmMain.Commands.cm_TargetEqualSource([]);
+        else if frmMain.ActiveFrame is TTouchFileView then
+          FolderClick(APressed);
       end;
     end;
   end;
@@ -1082,7 +1158,26 @@ procedure LayoutButtonGrid(AControl: TWinControl);
 var
   I, N, W, H, AGap, AWidth, AHeight: Integer;
   AButton: TControl;
+  AFirst: TControl = nil;
+  ASwapped: Boolean = False;
   ACount: Integer = 0;
+
+  function IsConfirm(AControl: TControl): Boolean;
+  begin
+    Result:= (AControl is TCustomButton) and
+             ((TCustomButton(AControl).ModalResult in [mrOK, mrYes]) or TCustomButton(AControl).Default) and
+             not TCustomButton(AControl).Cancel;
+  end;
+
+  function NextVisible(AIndex: Integer): TControl;
+  var
+    J: Integer;
+  begin
+    for J:= AIndex + 1 to AControl.ControlCount - 1 do
+      if AControl.Controls[J].Visible then Exit(AControl.Controls[J]);
+    Result:= AControl.Controls[AIndex];
+  end;
+
 begin
   AGap:= MobilePx(8);
   H:= 0;
@@ -1102,6 +1197,18 @@ begin
   begin
     AButton:= AControl.Controls[I];
     if not AButton.Visible then Continue;
+    // Cancel is always at the left side, the confirmation at the right one
+    if (ACount = 2) and (AControl.Controls[I] is TCustomButton) then
+    begin
+      if (N = 0) and IsConfirm(AButton) then AButton:= NextVisible(I)
+      else if (N = 1) and ASwapped then AButton:= AFirst;
+      if N = 0 then
+      begin
+        AFirst:= AControl.Controls[I];
+        ASwapped:= AButton <> AFirst;
+      end;
+    end;
+    AButton.Align:= alNone;
     AButton.Anchors:= [akLeft, akTop];
     AButton.AutoSize:= False;
     AButton.Constraints.MinWidth:= 0;
@@ -1230,6 +1337,9 @@ begin
       Continue;
     end;
     AHeight:= 0;
+    // The line above the buttons would take a place of a button
+    for J:= 0 to APanel.ControlCount - 1 do
+      if APanel.Controls[J] is TBevel then APanel.Controls[J].Visible:= False;
     for J:= 0 to APanel.ControlCount - 1 do
       if APanel.Controls[J].Visible and (APanel.Controls[J] is TCustomButton) then
       begin
@@ -1240,7 +1350,22 @@ begin
                                APanel.Controls[J].BorderSpacing.Around * 2);
       end;
     if AHeight > 0 then
+    begin
+      // Two buttons of the same size in a line
+      if ButtonGrids.IndexOf(APanel) < 0 then
+      begin
+        ButtonGrids.Add(APanel);
+        APanel.FreeNotification(FreeWatch);
+      end;
+      APanel.AutoSize:= False;
+      LayoutButtonGrid(APanel);
+      AHeight:= 0;
+      for J:= 0 to APanel.ControlCount - 1 do
+        if APanel.Controls[J].Visible then
+          AHeight:= Max(AHeight, APanel.Controls[J].Top + APanel.Controls[J].Height);
       APanel.Constraints.MinHeight:= AHeight + MobilePx(8);
+      APanel.Height:= AHeight + MobilePx(8);
+    end;
   end;
 end;
 
@@ -1293,7 +1418,10 @@ begin
     for I:= 0 to Screen.CustomFormCount - 1 do
       if Pointer(Screen.CustomForms[I]) = AForm then
       begin
-        CardResize(TCustomForm(AForm));
+        if Assigned(FindOverlay(TCustomForm(AForm))) then
+          CardResize(TCustomForm(AForm))
+        else
+          FitStandardButtons(TCustomForm(AForm));
         Break;
       end;
   end;
@@ -1414,7 +1542,7 @@ begin
 
   // Dialogs are small windows in the middle
   if (fsModal in AForm.FormState) and not AForm.ClassNameIs('TfrmAbout') and
-     not AForm.ClassNameIs('TMobilePickerForm') then
+     not AForm.ClassNameIs('TMobilePickerForm') and not AForm.ClassNameIs('TMobileIconForm') then
   begin
     ShowAsCard(AForm);
     Exit;
@@ -1522,6 +1650,12 @@ begin
       QWidget_setAutoFillBackground(AWidget, True);
     end;
 {$ENDIF}
+    if FindOverlay(Form) = nil then
+    begin
+      // The final width is known later
+      LateCards.Add(Form);
+      Application.QueueAsyncCall(@LateCardResize, 0);
+    end;
     InvalidateAll(Form);
     Exit;
   end;
@@ -1592,41 +1726,6 @@ end;
    opens the mark files dialog, terminal, multi-rename, synchronize
    directories and copy names to clipboard are not useful on a phone.
 }
-function JoinThirds(const ABitmaps: array of TBitmap): TBitmap;
-var
-  X, Y, W, H, I: Integer;
-  ASource: array[0..2] of TLazIntfImage;
-  ATarget: TLazIntfImage;
-  ABitmap, AMask: HBITMAP;
-begin
-  W:= ABitmaps[0].Width;
-  H:= ABitmaps[0].Height;
-  ATarget:= TLazIntfImage.Create(W, H, [riqfRGB, riqfAlpha]);
-  try
-    ATarget.CreateData;
-    for I:= 0 to 2 do
-      ASource[I]:= ABitmaps[I].CreateIntfImage;
-    try
-      for Y:= 0 to H - 1 do
-        for X:= 0 to W - 1 do
-        begin
-          I:= Min(2, X * 3 div W);
-          if (X < ASource[I].Width) and (Y < ASource[I].Height) then
-            ATarget.Colors[X, Y]:= ASource[I].Colors[X, Y]
-          else
-            ATarget.Colors[X, Y]:= colTransparent;
-        end;
-    finally
-      for I:= 0 to 2 do ASource[I].Free;
-    end;
-    ATarget.CreateBitmaps(ABitmap, AMask, True);
-    Result:= TBitmap.Create;
-    Result.Handle:= ABitmap;
-  finally
-    ATarget.Free;
-  end;
-end;
-
 procedure TLayoutHelper.ViewButtonClick(Sender: TObject);
 begin
   // One button switches between the list and the big pictures
@@ -1778,9 +1877,12 @@ begin
       AHeight:= Max(AHeight, Buttons[I].Height);
     end;
   end;
+  Inc(AWidth, FSortButton.Width);
   if FToolClip.Height <> AHeight then FToolClip.Height:= AHeight;
   FToolOffset:= Max(0, Min(FToolOffset, AWidth - FToolClip.ClientWidth));
-  frmMain.MainToolBar.SetBounds(-FToolOffset, 0, Max(AWidth, FToolClip.ClientWidth), AHeight);
+  frmMain.MainToolBar.SetBounds(-FToolOffset, 0, AWidth - FSortButton.Width, AHeight);
+  // Just behind the last button (the binoculars)
+  FSortButton.SetBounds(AWidth - FSortButton.Width - FToolOffset, 0, FSortButton.Width, AHeight);
 end;
 
 procedure TLayoutHelper.ToolClipResize(Sender: TObject);
@@ -1795,7 +1897,7 @@ var
 begin
 
   if not Assigned(FToolClip) then Exit;
-  if not ((Sender = frmMain.MainToolBar) or
+  if not ((Sender = frmMain.MainToolBar) or (Sender = FSortButton) or
           ((Sender is TControl) and (TControl(Sender).Parent = frmMain.MainToolBar))) then
   begin
     if Msg = LM_LBUTTONUP then FToolTracking:= False;
@@ -1831,6 +1933,7 @@ begin
           AControl:= frmMain.MainToolBar.ControlAtPos(APoint, [capfAllowDisabled]);
           if Assigned(AControl) then
             AControl.ControlState:= AControl.ControlState - [csClicked];
+          FSortButton.ControlState:= FSortButton.ControlState - [csClicked];
         end;
         FToolTracking:= False;
       end;
@@ -1857,7 +1960,7 @@ begin
       FTopSpace.ParentBackground:= False;
       FTopSpace.OnResize:= @KeysResize;
     end;
-    FTopSpace.Tag:= Max(MobileTopMargin, MobilePx(PROGRESS_HEIGHT));
+    FTopSpace.Tag:= MobileTopMargin;
     FTopSpace.Height:= FTopSpace.Tag;
     FTopSpace.Visible:= FTopSpace.Tag > 0;
 
@@ -1881,16 +1984,6 @@ begin
       FMenuButton.AnchorSideRight.Control:= FTopPanel;
       FMenuButton.AnchorSideRight.Side:= asrRight;
 
-      // Sorting, always seen next to the three dots
-      FSortButton:= TSpeedButton.Create(FTopPanel);
-      FSortButton.Parent:= FTopPanel;
-      FSortButton.Flat:= True;
-      FSortButton.OnClick:= @SortButtonClick;
-      FSortButton.Anchors:= [akTop, akRight];
-      FSortButton.AnchorSideTop.Control:= FTopPanel;
-      FSortButton.AnchorSideRight.Control:= FMenuButton;
-      FSortButton.AnchorSideRight.Side:= asrLeft;
-
       // The tool bar is one row, wider than the screen, it is moved by a finger
       FToolClip:= TPanel.Create(FTopPanel);
       FToolClip.Parent:= FTopPanel;
@@ -1899,9 +1992,15 @@ begin
       FToolClip.Anchors:= [akTop, akLeft, akRight];
       FToolClip.AnchorSideTop.Control:= FTopPanel;
       FToolClip.AnchorSideLeft.Control:= FTopPanel;
-      FToolClip.AnchorSideRight.Control:= FSortButton;
+      FToolClip.AnchorSideRight.Control:= FMenuButton;
       FToolClip.AnchorSideRight.Side:= asrLeft;
       FToolClip.OnResize:= @ToolClipResize;
+
+      // Sorting, moves with the tool bar
+      FSortButton:= TSpeedButton.Create(FTopPanel);
+      FSortButton.Parent:= FToolClip;
+      FSortButton.Flat:= True;
+      FSortButton.OnClick:= @SortButtonClick;
 
       MainToolBar.Parent:= FToolClip;
       MainToolBar.Align:= alNone;
@@ -1937,7 +2036,7 @@ begin
     FMenuButton.Width:= gToolBarButtonSize;
     FMenuButton.Height:= gToolBarButtonSize;
 
-    ABitmap:= PixMapManager.GetThemeIcon('cm_setsortmode', gToolBarIconSize);
+    ABitmap:= PixMapManager.GetThemeIcon('cm_mobilesort', gToolBarIconSize);
     if Assigned(ABitmap) then
     try
       FSortButton.Glyph.Assign(ABitmap);
@@ -1952,14 +2051,15 @@ begin
     UpdateToolBarBounds;
     if not Assigned(FProgress) then
     begin
-      // Progress of the file operations at the bottom of the cutout space,
-      // just above the tool bar, so nothing moves when it appears
+      // Progress of the file operations between the cutout and the tool bar.
+      // Its place is always there, so nothing moves when it appears.
       FProgress:= TMobileProgressStrip.Create(frmMain);
-      FProgress.Color:= clBlack;
-      FProgress.Align:= alBottom;
+      FProgress.Align:= alTop;
       FProgress.Height:= MobilePx(PROGRESS_HEIGHT);
-      FProgress.Visible:= False;
-      FProgress.Parent:= FTopSpace;
+      FProgress.Tag:= FProgress.Height;
+      FProgress.OnResize:= @KeysResize;
+      FProgress.Parent:= frmMain;
+      FTopSpace.OnClick:= @TopSpaceClick;
       // It runs only during the operations
       FProgressTimer:= TTimer.Create(frmMain);
       FProgressTimer.Enabled:= False;
@@ -1968,7 +2068,8 @@ begin
       OperationsManager.AddEventsListener([omevOperationAdded], @OperationAdded);
     end;
     FTopPanel.Top:= -1;
-    FTopSpace.Top:= -2;
+    FProgress.Top:= -2;
+    FTopSpace.Top:= -3;
   end;
 end;
 

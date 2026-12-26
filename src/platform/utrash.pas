@@ -41,6 +41,7 @@ function mbCheckTrash(sPath: String): Boolean;
 type
   TTrashedItem = record
     Original, Data, Info: String;
+    Deleted: String;    // Date and time, known only for listed items
   end;
   TTrashedItems = array of TTrashedItem;
 
@@ -57,6 +58,14 @@ function RestoreTrashedItems(const AItems: TTrashedItems): Integer;
 }
 function GetTrashSize(AMounts: TStrings): Int64;
 procedure EmptyTrash(AMounts: TStrings);
+{en
+   Everything what is in the trash, the last deleted items are the first
+}
+function ListTrash(AMounts: TStrings): TTrashedItems;
+{en
+   Deletes an item of the trash for good
+}
+function DeleteTrashedItem(const AItem: TTrashedItem): Boolean;
 {$ENDIF}
 
 var
@@ -136,6 +145,8 @@ begin
   begin
     // Never overwrite what was created meanwhile
     if mbFileSystemEntryExists(AItems[I].Original) then Continue;
+    // Its folder could be deleted later
+    mbForceDirectory(ExtractFileDir(AItems[I].Original));
     if fpRename(UTF8ToSys(AItems[I].Data), UTF8ToSys(AItems[I].Original)) >= 0 then
     begin
       mbDeleteFile(AItems[I].Info);
@@ -207,6 +218,93 @@ end;
 procedure EmptyTrash(AMounts: TStrings);
 begin
   WalkAllTrash(AMounts, True);
+end;
+
+function ListTrash(AMounts: TStrings): TTrashedItems;
+var
+  I, J: Integer;
+  AUser: String;
+  AItem: TTrashedItem;
+  AItems: TTrashedItems = nil;
+
+  procedure Add(const ATrash, ATop: String);
+  var
+    K: Integer;
+    AStat: Stat;
+    AInfo: TStringList;
+    ASearch: TSearchRec;
+  begin
+    // Not a link to somewhere else
+    if (fpLStat(UTF8ToSys(ATrash), AStat) < 0) or not fpS_ISDIR(AStat.st_mode) then Exit;
+    AInfo:= TStringList.Create;
+    try
+      if FindFirst(ATrash + '/files/*', faAnyFile or faHidden or faSysFile or faSymLink, ASearch) = 0 then
+      repeat
+        if (ASearch.Name = '.') or (ASearch.Name = '..') then Continue;
+        AItem:= Default(TTrashedItem);
+        AItem.Data:= ATrash + '/files/' + ASearch.Name;
+        AItem.Info:= ATrash + '/info/' + ASearch.Name + '.trashinfo';
+        AInfo.Clear;
+        try
+          if mbFileExists(AItem.Info) then AInfo.LoadFromFile(AItem.Info);
+        except
+          AInfo.Clear;
+        end;
+        for K:= 0 to AInfo.Count - 1 do
+        begin
+          if StrBegins(AInfo[K], 'Path=') then
+            AItem.Original:= URIDecode(Copy(AInfo[K], 6, MaxInt))
+          else if StrBegins(AInfo[K], 'DeletionDate=') then
+            AItem.Deleted:= StringReplace(Copy(AInfo[K], 14, MaxInt), 'T', ' ', []);
+        end;
+        // The path can be relative to the mount point
+        if (Length(AItem.Original) > 0) and (AItem.Original[1] <> PathDelim) then
+          AItem.Original:= IncludeTrailingPathDelimiter(ATop) + AItem.Original;
+        SetLength(AItems, Length(AItems) + 1);
+        AItems[High(AItems)]:= AItem;
+      until FindNext(ASearch) <> 0;
+      FindClose(ASearch);
+    finally
+      AInfo.Free;
+    end;
+  end;
+
+begin
+  AUser:= IntToStr(fpGetUID);
+  Add(IncludeTrailingPathDelimiter(GetUserDataDir) + 'Trash', PathDelim);
+  for I:= 0 to AMounts.Count - 1 do
+  begin
+    Add(IncludeTrailingPathDelimiter(AMounts[I]) + '.Trash/' + AUser, AMounts[I]);
+    Add(IncludeTrailingPathDelimiter(AMounts[I]) + '.Trash-' + AUser, AMounts[I]);
+  end;
+  for I:= 1 to High(AItems) do
+  begin
+    AItem:= AItems[I];
+    J:= I - 1;
+    while (J >= 0) and (AItems[J].Deleted < AItem.Deleted) do
+    begin
+      AItems[J + 1]:= AItems[J];
+      Dec(J);
+    end;
+    AItems[J + 1]:= AItem;
+  end;
+  Result:= AItems;
+end;
+
+function DeleteTrashedItem(const AItem: TTrashedItem): Boolean;
+var
+  AStat: Stat;
+begin
+  Result:= fpLStat(UTF8ToSys(AItem.Data), AStat) >= 0;
+  if not Result then Exit;
+  if fpS_ISDIR(AStat.st_mode) then
+  begin
+    WalkTrash(AItem.Data, True);
+    Result:= fpRmDir(UTF8ToSys(AItem.Data)) >= 0;
+  end
+  else
+    Result:= fpUnlink(UTF8ToSys(AItem.Data)) >= 0;
+  if Result then mbDeleteFile(AItem.Info);
 end;
 {$ENDIF}
 

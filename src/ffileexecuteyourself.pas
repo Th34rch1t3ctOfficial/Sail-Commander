@@ -61,7 +61,7 @@ implementation
 
 uses
   DCOSUtils, DCStrUtils, uTempFileSystemFileSource, uFileSourceOperation,
-  uFileSourceCopyOperation, uShellExecute;
+  uFileSourceCopyOperation, uShellExecute, uMobile;
 
 procedure ShowFileEditExternal(const FileName, FromPath: string; aWaitData: TWaitData; Modal: Boolean = False);
 begin
@@ -107,6 +107,18 @@ begin
     if not Assigned(Operation) then Exit;
     // Execute operation
     Operation.Execute;
+    if gMobileMode then
+    begin
+      // The file is opened at once. The window is not shown, it only keeps
+      // the temporary file until the application is closed.
+      if not mbFileExists(FileName) then Exit;
+      CurrentDir:= mbGetCurrentDir;
+      Result:= ShellExecuteEx('open', FileName, ExtractFilePath(FileName));
+      mbSetCurrentDir(CurrentDir);
+      if Result then
+        TfrmFileExecuteYourSelf.Create(Application, TempFileSource, aFile.Name, EmptyStr);
+      Exit;
+    end;
     // Create wait window
     with TfrmFileExecuteYourSelf.Create(Application, TempFileSource, aFile.Name, aFileView.CurrentAddress + aFileView.CurrentPath) do
     begin

@@ -36,7 +36,7 @@ implementation
 {$R *.lfm}
 
 uses
-  DCStrUtils, uGlobs;
+  DCStrUtils, uGlobs, uMobile;
 
 function sReplace(sMask: string): string;
 var
@@ -119,12 +119,23 @@ begin
   with TfrmMkDir.Create(TheOwner) do
   try
     ActiveControl := cbMkDir;
+    if gMobileMode then
+    begin
+      // Only the name, over the whole width
+      btnAutoComplete.Visible := False;
+      cbMkDir.AnchorSideRight.Control := pnlMkDir;
+      cbMkDir.AnchorSideRight.Side := asrBottom;
+      cbMkDir.BorderSpacing.Right := 0;
+      cbExtended.Visible := False;
+      lblExample.Visible := False;
+    end;
     cbMkDir.Items.Assign(glsCreateDirectoriesHistory);
     if (sPath <> '..') then
       cbMkDir.Text := sPath
     else begin
       cbMkDir.Text := '';
     end;
+    if gMobileMode then cbExtended.Checked := False;
     RefreshExample;
     cbMkDir.SelectAll;
     Result := (ShowModal = mrOK);

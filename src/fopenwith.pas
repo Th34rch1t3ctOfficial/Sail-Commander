@@ -66,7 +66,10 @@ type
     FFactor: Double;
     FMimeType: String;
     FFileList: TStringList;
+    FDownPoint: TPoint;
     procedure LoadApplicationList;
+    procedure TreeMouseDown(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+    procedure TreeMouseUp(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
     function TreeNodeCompare(Node1, Node2: TTreeNode): Integer;
     procedure LoadBitmap(ANode: TTreeNode; const AName: String);
   public
@@ -81,10 +84,11 @@ implementation
 
 uses
   LCLProc, DCStrUtils, uOSUtils, uPixMapManager, uGlobs, uMimeActions,
-  uMimeType, uLng, LazUTF8, Math, uXdg, uGraphics;
+  uMimeType, uLng, LazUTF8, Math, uXdg, uGraphics, uMobile, uMobileOpen, uMobileIcons;
 
 const
   CATEGORY_OTHER = 11; // 'Other' category index
+  CATEGORY_SUITABLE = 12; // Applications for the file, only on a phone
 
 const
   // See https://specifications.freedesktop.org/menu-spec/latest
@@ -122,7 +126,23 @@ begin
   InitPropStorage(Self);
 end;
 
+procedure TfrmOpenWith.TreeMouseDown(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+begin
+  FDownPoint:= Classes.Point(X, Y);
+end;
+
+procedure TfrmOpenWith.TreeMouseUp(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+var
+  ANode: TTreeNode;
+begin
+  if (Button <> mbLeft) or (Abs(X - FDownPoint.X) + Abs(Y - FDownPoint.Y) > MobilePx(10)) then Exit;
+  ANode:= tvApplications.GetNodeAt(X, Y);
+  if Assigned(ANode) and (ANode.Data = nil) then ANode.Expanded:= not ANode.Expanded;
+end;
+
 procedure TfrmOpenWith.FormCreate(Sender: TObject);
+var
+  I: Integer;
 begin
   ImageList.Clear;
   ImageList.Width:= gIconsSize;
@@ -130,7 +150,10 @@ begin
   FFactor:= GetCanvasScaleFactor;
   ImageList.RegisterResolutions([Round(gIconsSize * FFactor)]);
 
-  FMimeType:= GetFileMimeType(FFileList[0]);
+  if gMobileMode then
+    FMimeType:= MobileFileType(FFileList[0])
+  else
+    FMimeType:= GetFileMimeType(FFileList[0]);
   lblMimeType.Caption:= Format(lblMimeType.Caption, [FMimeType]);
   with tvApplications do
   begin
@@ -146,9 +169,24 @@ begin
     LoadBitmap(Items.AddChild(nil, rsOpenWithSystem), 'applications-system');
     LoadBitmap(Items.AddChild(nil, rsOpenWithUtility), 'applications-accessories');
     LoadBitmap(Items.AddChild(nil, rsOpenWithOther), 'applications-other');
+    if gMobileMode then Items.AddChild(nil, rsMobileOpenSuitable);
   end;
   LoadApplicationList;
   tvApplications.CustomSort(@TreeNodeCompare);
+  if gMobileMode then
+  begin
+    // A tap opens and closes a category
+    with tvApplications do
+    begin
+      Options:= Options - [tvoShowButtons, tvoShowLines];
+      OnMouseDown:= @TreeMouseDown;
+      OnMouseUp:= @TreeMouseUp;
+      // The first category are the applications for the file
+      Items.TopLvlItems[0].Expanded:= True;
+      for I:= 0 to Items.TopLvlCount - 1 do
+        Items.TopLvlItems[I].Text:= Items.TopLvlItems[I].Text + '  (' + IntToStr(Items.TopLvlItems[I].Count) + ')';
+    end;
+  end;
 end;
 
 procedure TfrmOpenWith.chkCustomCommandChange(Sender: TObject);
@@ -215,8 +253,12 @@ begin
         MessageDlg(rsMsgErrSaveAssociation, mtError, [mbOK], 0);
       end;
     end;
-    fneCommand.Text:= TranslateAppExecToCmdLine(DesktopFile, FFileList);
-    ExecCmdFork(fneCommand.Text);
+    if chkCustomCommand.Checked or (FFileList.Count <> 1) or
+       not MobileLaunch(DesktopFile^.DesktopFilePath, FFileList[0]) then
+    begin
+      fneCommand.Text:= TranslateAppExecToCmdLine(DesktopFile, FFileList);
+      ExecCmdFork(fneCommand.Text);
+    end;
   end;
   Close;
 end;
@@ -262,6 +304,8 @@ var
   DataDirs: TStringArray;
   DesktopFile: PDesktopFileEntry;
   Applications, Folders: TStringList;
+  ASuitable: Boolean = False;
+  ACategory: String = '';
 
   function GetCategoryIndex(const Category: String): Integer;
   var
@@ -303,6 +347,16 @@ begin
       DesktopFile:= GetDesktopEntry(Applications[J]);
       if Assigned(DesktopFile) then
       begin
+        if gMobileMode then
+        begin
+          // Only applications which open files, the hidden ones are made for it
+          if MobileAppOpens(Applications[J], FMimeType, ASuitable, ACategory) then
+          begin
+            if ASuitable then DesktopFile^.Hidden:= False;
+          end
+          else
+            DesktopFile^.Hidden:= True;
+        end;
         if DesktopFile^.Hidden or Contains(DesktopFile^.Categories, 'Screensaver') then
         begin
           Dispose(DesktopFile);
@@ -326,11 +380,26 @@ begin
           end;
         end;
 
+        if gMobileMode then
+        begin
+          if (Index = CATEGORY_OTHER) and (Length(ACategory) > 0) then Index:= GetCategoryIndex(ACategory);
+          if ASuitable then Index:= CATEGORY_SUITABLE;
+          MobileAppTitle(Applications[J], DesktopFile^.DisplayName, DesktopFile^.IconName);
+          // An application and its helper would be there twice
+          if Assigned(tvApplications.Items.TopLvlItems[Index].FindNode(DesktopFile^.DisplayName)) then
+          begin
+            Dispose(DesktopFile);
+            Continue;
+          end;
+        end;
+
         TreeNode:= tvApplications.Items.TopLvlItems[Index];
         TreeNode:= tvApplications.Items.AddChild(TreeNode, DesktopFile^.DisplayName);
         TreeNode.Data:= DesktopFile;
 
         LoadBitmap(TreeNode, DesktopFile^.IconName);
+        if gMobileMode and (TreeNode.ImageIndex < 0) then
+          LoadBitmap(TreeNode, 'application-x-executable');
       end;
     end;
     Applications.Free;
@@ -346,7 +415,11 @@ end;
 
 function TfrmOpenWith.TreeNodeCompare(Node1, Node2: TTreeNode): Integer;
 begin
-  if SameText(Node1.Text, rsOpenWithOther) then
+  if SameText(Node1.Text, rsMobileOpenSuitable) then
+    Result:= -1
+  else if SameText(Node2.Text, rsMobileOpenSuitable) then
+    Result:= +1
+  else if SameText(Node1.Text, rsOpenWithOther) then
     Result:= +1
   else if SameText(Node2.Text, rsOpenWithOther) then
     Result:= -1
@@ -360,13 +433,17 @@ var
   Bitmap: TBitmap;
   ImageIndex: PtrInt;
 begin
+  Bitmap:= nil;
+  ASize:= Round(gIconsSize * FFactor);
   ImageIndex:= PixMapManager.GetIconByName(AName);
-  if ImageIndex >= 0 then
+  if (ImageIndex >= 0) or gMobileMode then
   begin
-    Bitmap:= PixMapManager.GetBitmap(ImageIndex);
+    if ImageIndex >= 0 then
+      Bitmap:= PixMapManager.GetBitmap(ImageIndex)
+    else if Length(MobileAppIconFile(AName)) > 0 then
+      Bitmap:= MobileNamedIcon(MobileAppIconFile(AName), ASize);
     if Assigned(Bitmap) then
     begin
-      ASize:= Round(gIconsSize * FFactor);
       BitmapCenter(Bitmap, ASize, ASize);
       ANode.ImageIndex:= ImageList.Add(Bitmap, nil);
       ANode.SelectedIndex:= ANode.ImageIndex;

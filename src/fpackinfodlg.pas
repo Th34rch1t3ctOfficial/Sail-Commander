@@ -79,7 +79,7 @@ uses
   LCLType,
   LCLVersion,
   {$ENDIF}
-  uDCUtils, uFileSourceOperationTypes;
+  uDCUtils, uFileSourceOperationTypes, uMobile;
 
 function ShowPackInfoDlg(aFileSource: IArchiveFileSource; aFile: TFile): TFileSourceExecuteOperationResult;
 begin
@@ -140,6 +140,18 @@ begin
       lblPackedCompression.Caption := IntToStr(100 - (aFile.CompressedSize * 100 div aFile.Size)) + '%';
       lblPackedCompression.Visible := True;
     end;
+  end;
+
+  if gMobileMode then
+  begin
+    // The files are opened by a tap, only the information is shown here
+    btnUnpackAndExec.Visible:= False;
+    btnUnpackAllAndExec.Visible:= False;
+    pnlButtons.ChildSizing.Layout:= cclLeftToRightThenTopToBottom;
+    pnlInfo.Align:= alTop;
+    pnlInfo.AutoSize:= True;
+    pnlButtons.Align:= alTop;
+    pnlButtons.Top:= pnlInfo.Top + pnlInfo.Height + 1;
   end;
 
   // DateTime and Attributes

@@ -35,7 +35,7 @@ type
 
   THeaderZone = (hzNone, hzPath, hzCount, hzParent, hzHome, hzRefresh);
 
-  TPlaceKind = (pkFolder, pkNetwork, pkBookmarks);
+  TPlaceKind = (pkFolder, pkNetwork, pkBookmarks, pkTrash);
 
   TMarkMode = (mmSelect, mmUnselect, mmInvert);
 
@@ -82,6 +82,12 @@ type
   TTouchList = class(TCustomControl)
   private
     FFileView: TTouchFileView;
+    FBuffer: TBitmap;
+    // Joins many requests to repaint into one
+    tmRepaint: TTimer;
+    FLastPaint: QWord;
+    FLoadStart: QWord;
+    FMoving: Boolean;
     FOffset: Integer;
     // Finger tracking
     FPressed: Boolean;
@@ -97,6 +103,8 @@ type
     FKineticOffset: Double;
     tmKinetic: TTimer;
     tmLongPress: TTimer;
+    procedure tmRepaintTimer(Sender: TObject);
+    procedure RepaintLater(ADelay: Integer);
     function GetMaxOffset: Integer;
     function GetRowCount: Integer;
     function GetRowRect(ARow: Integer): TRect;
@@ -110,6 +118,12 @@ type
     procedure DrawRow(ARow: Integer; const ARect: TRect);
     procedure DrawTile(ARow: Integer; const ARect: TRect);
     procedure DrawPlace(ARow: Integer; const ARect: TRect);
+    procedure DrawContent;
+    function GetBufferCanvas: TCanvas;
+    {en
+       The list is drawn in the memory and shown by one operation
+    }
+    property Canvas: TCanvas read GetBufferCanvas;
     procedure WMGetDlgCode(var Msg: TLMNoParams); message LM_GETDLGCODE;
   protected
     procedure Paint; override;
@@ -123,6 +137,8 @@ type
     procedure MakeVisible(ARow: Integer);
     procedure UpdateScroll;
     procedure DetachMouseHandlers;
+    destructor Destroy; override;
+    procedure Invalidate; override;
     property Offset: Integer read FOffset write SetOffset;
     property RowCount: Integer read GetRowCount;
   end;
@@ -172,8 +188,6 @@ type
     procedure ThumbnailsRetrieverOnAbort(AStart: Integer; AList: TFPList);
     procedure ClearPlaces;
     procedure LoadPlaces;
-    procedure ShowPlaces;
-    procedure HidePlaces;
     procedure OpenPlace(AIndex: Integer);
     procedure ClearIcons;
     procedure LoadIcons;
@@ -198,6 +212,7 @@ type
     procedure ShowOpenMenu(AIndex: PtrInt);
     procedure OpenMenuClick(Sender: TObject);
     function IsTextFile(AFile: TDisplayFile): Boolean;
+    procedure LongPressPlace(AIndex: Integer);
     procedure LongPressFile(AIndex: PtrInt; const APoint: TPoint);
     procedure HeaderClick(AZone: THeaderZone);
   protected
@@ -227,6 +242,13 @@ type
     function Clone(NewParent: TWinControl): TTouchFileView; override;
     procedure ChangePathToParent(AllowChangingFileSource: Boolean); override;
     procedure ReloadPlaces;
+    procedure ShowPlaces;
+    procedure HidePlaces;
+    {en
+       Shows a folder of the phone, also from the places, a server or an archive
+    }
+    procedure OpenFolder(const APath: String);
+    property PlacesMode: Boolean read FPlacesMode;
     {en
        Marks files and/or directories which match the mask.
     }
@@ -364,6 +386,8 @@ const
   HEADER_ICONS: array[THeaderZone] of String =
     ('', '', '', 'go-up', 'cm_visithomepage', 'cm_refresh');
 
+  REPAINT_INTERVAL = 50;    // milliseconds
+  LOADING_DELAY    = 200;   // milliseconds
   KINETIC_INTERVAL = 15;    // milliseconds
   KINETIC_FRICTION = 0.0025; // velocity loss per millisecond
   KINETIC_MINIMUM  = 0.03;  // pixels per millisecond
@@ -569,8 +593,15 @@ end;
 
 { TTouchList }
 
+destructor TTouchList.Destroy;
+begin
+  inherited Destroy;
+  FBuffer.Free;
+end;
+
 constructor TTouchList.Create(AOwner: TComponent; AFileView: TTouchFileView);
 begin
+  FBuffer:= TBitmap.Create;
   FFileView:= AFileView;
   inherited Create(AOwner);
   Parent:= AFileView;
@@ -579,6 +610,10 @@ begin
   DoubleBuffered:= True;
   ControlStyle:= ControlStyle + [csOpaque];
   FPressedRow:= -1;
+
+  tmRepaint:= TTimer.Create(Self);
+  tmRepaint.Enabled:= False;
+  tmRepaint.OnTimer:= @tmRepaintTimer;
 
   tmKinetic:= TTimer.Create(Self);
   tmKinetic.Enabled:= False;
@@ -672,7 +707,10 @@ begin
   if FOffset <> AValue then
   begin
     FOffset:= AValue;
+    // Moving by a finger is drawn at once
+    FMoving:= True;
     Invalidate;
+    FMoving:= False;
     if not V.FUpdatingActiveFile then
       V.FLastTopRowIndex:= FOffset div Max(1, V.ItemHeight);
     if V.edtRename.Visible then
@@ -748,7 +786,10 @@ begin
     Invalidate;
     if GetCaptureControl = Self then SetCaptureControl(nil);
     if FFileView.FPlacesMode then
+    begin
+      if ARow >= 0 then FFileView.LongPressPlace(ARow);
       Exit;
+    end;
     if ARow < 0 then
       FFileView.LongPressFile(InvalidFileIndex, FDownPoint)
     else
@@ -1138,7 +1179,66 @@ begin
   Canvas.Line(V.FMargin, ARect.Bottom - 1, ARect.Right - V.FMargin, ARect.Bottom - 1);
 end;
 
+function TTouchList.GetBufferCanvas: TCanvas;
+begin
+  Result:= FBuffer.Canvas;
+end;
+
+procedure TTouchList.tmRepaintTimer(Sender: TObject);
+begin
+  tmRepaint.Enabled:= False;
+  inherited Invalidate;
+end;
+
+procedure TTouchList.RepaintLater(ADelay: Integer);
+begin
+  // The earlier time wins
+  if tmRepaint.Enabled and (Integer(tmRepaint.Interval) <= ADelay) then Exit;
+  tmRepaint.Interval:= Max(1, ADelay);
+  tmRepaint.Enabled:= True;
+end;
+
+procedure TTouchList.Invalidate;
+var
+  AElapsed: QWord;
+begin
+  // Workers announce every change of a file, the whole list
+  // would be drawn about ten times after a folder is opened
+  AElapsed:= GetTickCount64 - FLastPaint;
+  if FMoving or (tmRepaint = nil) or (AElapsed >= REPAINT_INTERVAL) then
+    inherited Invalidate
+  else
+    RepaintLater(REPAINT_INTERVAL - AElapsed);
+end;
+
 procedure TTouchList.Paint;
+var
+  ASameSize: Boolean;
+begin
+  ASameSize:= (FBuffer.Width = ClientWidth) and (FBuffer.Height = ClientHeight);
+  if not ASameSize then FBuffer.SetSize(ClientWidth, ClientHeight);
+  FLastPaint:= GetTickCount64;
+  // The previous folder stays on the screen when the new one is read
+  // quickly, an empty list would only blink
+  if FFileView.IsLoadingFileList and not FFileView.FPlacesMode then
+  begin
+    if FLoadStart = 0 then FLoadStart:= FLastPaint;
+    if ASameSize and (FLastPaint - FLoadStart < LOADING_DELAY) then
+    begin
+      RepaintLater(LOADING_DELAY);
+      // The new files are shown at once when they are known
+      FLastPaint:= 0;
+      inherited Canvas.Draw(0, 0, FBuffer);
+      Exit;
+    end;
+  end
+  else
+    FLoadStart:= 0;
+  DrawContent;
+  inherited Canvas.Draw(0, 0, FBuffer);
+end;
+
+procedure TTouchList.DrawContent;
 var
   S: String;
   ARect: TRect;
@@ -1326,6 +1426,14 @@ var
       FPlaces[I].Space:= EmptyStr;
   end;
 
+  function BigIcon(const AName: String): TBitmap;
+  begin
+    // Sharp versions of the icons which are only small in the theme
+    Result:= PixMapManager.GetThemeIcon(AName, 96);
+    if Assigned(Result) and (Result.Width <> gIconsSize) then
+      Result:= StretchBitmap(Result, gIconsSize, clNone, True);
+  end;
+
   procedure AddUserFolder(const AName, AFolder: String);
   var
     APath: String;
@@ -1387,27 +1495,15 @@ begin
   // Servers
   if gWFXPlugins.FindFirstEnabledByName(FTP_PLUGIN) >= 0 then
     Add(rsMobilePlaceNetwork, EmptyStr, pkNetwork,
-        PixMapManager.GetThemeIcon('cm_networkconnect', gIconsSize), False);
+        BigIcon('mobile-server'), False);
 
-  // Directories from the hotlist (favorites)
-  if Assigned(gDirectoryHotlist) then
-  begin
-    for I:= 0 to gDirectoryHotlist.Count - 1 do
-    begin
-      with gDirectoryHotlist.HotDir[I] do
-      begin
-        if (Dispatcher = hd_CHANGEPATH) and (Length(HotDirPath) > 0) then
-        begin
-          AValue:= ExcludeBackPathDelimiter(mbExpandFileName(HotDirPath));
-          Add(HotDirName, AValue, pkFolder,
-              PixMapManager.GetThemeIcon('cm_dirhotlist', gIconsSize), False);
-        end;
-      end;
-    end;
-  end;
-  // Editing of the favorites
-  Add(rsMobilePlaceBookmarks, EmptyStr, pkBookmarks,
-      PixMapManager.GetThemeIcon('cm_configdirhotlist', gIconsSize), False);
+  // The bookmarks are in a menu, they are edited in the bar between the panels
+  Add(rsMobileBookmarks, EmptyStr, pkBookmarks,
+      BigIcon('mobile-bookmarks'), False);
+
+  // Always the last one
+  Add(rsMobilePlaceTrash, EmptyStr, pkTrash,
+      PixMapManager.GetThemeIcon('edit-delete', gIconsSize), False);
 end;
 
 procedure TTouchFileView.ReloadPlaces;
@@ -1453,29 +1549,45 @@ begin
   Notify([fvnVisibleFilePropertiesChanged]);
 end;
 
+procedure TTouchFileView.OpenFolder(const APath: String);
+var
+  AFolder: String;
+begin
+  AFolder:= IncludeTrailingPathDelimiter(APath);
+  HidePlaces;
+  // A server or an archive can be shown, the folder is in the phone
+  if not TFileSystemFileSource.ClassNameIs(FileSource.ClassName) then
+    SetFileSystemPath(Self, AFolder)
+  else if AFolder <> CurrentPath then
+    CurrentPath:= AFolder;
+end;
+
+procedure TTouchFileView.LongPressPlace(AIndex: Integer);
+var
+  P: TPoint;
+begin
+  if (AIndex > High(FPlaces)) or (FPlaces[AIndex].Kind <> pkTrash) then Exit;
+  P:= FList.ClientToScreen(Classes.Point(FIconColumn, FList.GetRowRect(AIndex).Bottom));
+  MobileShowTrashMenu(P.X, P.Y);
+end;
+
 procedure TTouchFileView.OpenPlace(AIndex: Integer);
 var
-  APath: String;
+  P: TPoint;
   ASource: IFileSource;
 begin
   if (AIndex < 0) or (AIndex > High(FPlaces)) then Exit;
 
   case FPlaces[AIndex].Kind of
     pkBookmarks:
-      if TFileSystemFileSource.ClassNameIs(FileSource.ClassName) then
-        MobileShowBookmarks(CurrentPath)
-      else
-        MobileShowBookmarks(EmptyStr);
-    pkFolder:
       begin
-        APath:= IncludeTrailingPathDelimiter(FPlaces[AIndex].Path);
-        HidePlaces;
-        // A server or an archive can be shown, the place is in the phone
-        if not TFileSystemFileSource.ClassNameIs(FileSource.ClassName) then
-          SetFileSystemPath(Self, APath)
-        else if APath <> CurrentPath then
-          CurrentPath:= APath;
+        P:= FList.ClientToScreen(Classes.Point(FIconColumn, FList.GetRowRect(AIndex).Bottom));
+        MobileShowBookmarkMenu(P.X, P.Y, False);
       end;
+    pkTrash:
+      MobileShowTrash;
+    pkFolder:
+      OpenFolder(FPlaces[AIndex].Path);
     pkNetwork:
       begin
         HidePlaces;
@@ -1826,12 +1938,9 @@ begin
     2:
       begin
         AFiles:= TStringList.Create;
-        try
-          AFiles.Add(FFiles[FOpenIndex].FSFile.FullPath);
-          ShowOpenWithDialog(frmMain, AFiles);
-        finally
-          AFiles.Free;
-        end;
+        AFiles.Add(FFiles[FOpenIndex].FSFile.FullPath);
+        // The window stays open, it frees the list when it is closed
+        ShowOpenWithDialog(frmMain, AFiles);
       end;
     3: frmMain.Commands.cm_View([]);
     4: frmMain.Commands.cm_Edit([]);
@@ -1930,8 +2039,8 @@ begin
   if FPlacesMode then
   begin
     case AZone of
-      // Back to the folder
-      hzParent, hzHome:
+      // Back to the folder, the house stays here
+      hzParent:
         HidePlaces;
       hzRefresh:
         begin
