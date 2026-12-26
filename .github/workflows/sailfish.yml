@@ -39,9 +39,11 @@ jobs:
               cp RPMS/*.rpm /workspace/RPMS/"
           ls -l RPMS
 
+      # The package itself without a zip archive around it, it is named
+      # by its file, so the architecture is in the name
       - name: Upload RPM
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
-          name: sailcommander-${{ matrix.arch }}
           path: RPMS/*.rpm
+          archive: false
           if-no-files-found: error
