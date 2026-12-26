@@ -11695,22 +11695,6 @@ msgstr "Jeden název nebo maska na řádek"
 msgid "For example: *.bak or .cache"
 msgstr "Například: *.bak nebo .cache"
 
-#: ulng.rsmobileopen
-msgid "Open"
-msgstr "Otevřít"
-
-#: ulng.rsmobileopenwith
-msgid "Open with..."
-msgstr "Otevřít pomocí..."
-
-#: ulng.rsmobileopenview
-msgid "View"
-msgstr "Zobrazit"
-
-#: ulng.rsmobileopenedit
-msgid "Edit"
-msgstr "Upravit"
-
 #: ulng.rsmobilemarkinvert
 msgid "Invert selection"
 msgstr "Invertovat výběr"
@@ -12039,6 +12023,41 @@ msgstr "Od nejmenších"
 msgctxt "ulng.rsmobilesorttype"
 msgid "Type"
 msgstr "Podle typu"
+
+#: ulng.rsmobiletextcopied
+msgctxt "ulng.rsmobiletextcopied"
+msgid "The text is copied"
+msgstr "Text zkopírován"
+
+#: ulng.rsmobilemoveascopy
+msgctxt "ulng.rsmobilemoveascopy"
+msgid "Files can not be moved from here, only copied. Copy them?"
+msgstr "Odtud nelze soubory přesunout, jen zkopírovat. Zkopírovat je?"
+
+#: ulng.rsmobiletrashhold
+msgctxt "ulng.rsmobiletrashhold"
+msgid "Hold an item to restore or delete it"
+msgstr "Podržením položky ji obnovíte nebo odstraníte"
+
+#: ulng.rsmobiletrashdeletefailed
+msgctxt "ulng.rsmobiletrashdeletefailed"
+msgid "\"%s\" could not be deleted."
+msgstr "„%s“ se nepodařilo odstranit."
+
+#: ulng.rsmobiletrashrestoreto
+msgctxt "ulng.rsmobiletrashrestoreto"
+msgid "Choose where to restore it"
+msgstr "Vyberte, kam položku obnovit"
+
+#: ulng.rsmobilenothere
+msgctxt "ulng.rsmobilenothere"
+msgid "This does not work here"
+msgstr "Tady tato funkce není"
+
+#: ulng.rsmobiletrashfind
+msgctxt "ulng.rsmobiletrashfind"
+msgid "Name in the trash:"
+msgstr "Název v koši:"
 
 #: ulng.rsmobilecopied
 msgctxt "ulng.rsmobilecopied"
@@ -13579,7 +13598,7 @@ msgstr ""
 
 #: ulng.rsopenwithmultimedia
 msgid "Multimedia"
-msgstr "Multimedia"
+msgstr "Hudba a video"
 
 #: ulng.rsopenwithnetwork
 msgctxt "ulng.rsopenwithnetwork"
@@ -13588,7 +13607,7 @@ msgstr "Síť"
 
 #: ulng.rsopenwithoffice
 msgid "Office"
-msgstr ""
+msgstr "Kancelář"
 
 #: ulng.rsopenwithother
 msgctxt "ulng.rsopenwithother"

@@ -37,12 +37,18 @@ procedure MobileApplyLayout;
    Shows the selected file panel and hides the opposite one.
 }
 procedure MobileUpdatePanels;
+{en
+   Remembers what the panels show a moment later, the application
+   can be stopped by the system at any time
+}
+procedure MobileStateChanged;
+
 implementation
 
 uses
   Controls, ComCtrls, ButtonPanel, StdCtrls, EditBtn, GroupedEdit, Buttons, Forms, Menus, ExtCtrls, Math, LCLType, LMessages, uGlobs, uMobile, uFilePanelSelect,
   uPixMapManager, IntfGraphics, GraphType, FPImage, uTouchFileView,
-  uOperationsManager, uFileSourceOperation, uFileSorting, uFileFunctions, uLng, KASToolBar, KASToolItems, uKASToolItemsExtended, uMobileUI, uTrash, uFileSystemFileSource, uSysFolders, uShowMsg, uMobileInput, fMain
+  uOperationsManager, uFileSourceOperation, uFileSorting, uFileFunctions, uLng, KASToolBar, KASToolItems, uKASToolItemsExtended, uMobileUI, uTrash, uFileSystemFileSource, uSysFolders, uShowMsg, uMobileInput, uFileView, fMsg, fMain
 {$IF DEFINED(LCLQT5)}
   , qtwidgets, qt5
 {$ENDIF}
@@ -60,6 +66,9 @@ const
   // (the signs above the arrows are those above the panels on a desktop, from
   // the bottom to the top). The arrows are used the most, so they are the last
   // ones, close to the thumb.
+  // Commands behind the small arrow of the tool bar, their icons have the same names
+  MOBILE_TOOLS: array[0..2] of String = ('cm_MultiRename', 'cm_SyncDirs', 'cm_CopyFullNamesToClip');
+
   SIDE_BUTTONS: array[0..7] of (sbSwitch, sbEqual, sbBookmarks, sbRoot, sbParent, sbHome) =
     (sbEqual, sbHome, sbParent, sbRoot, sbBookmarks, sbSwitch, sbSwitch, sbSwitch);
 
@@ -169,16 +178,27 @@ type
 
   TLayoutHelper = class
   private
+    // Restores and remembers the state of the panels
+    FStateTimer: TTimer;
+    FRestored: Boolean;
+    FRestoreCount: Integer;
     FTopSpace: TPanel;
     FTopPanel: TPanel;
     FMenuButton: TSpeedButton;
     FSortButton: TSpeedButton;
+    // More tools are behind the edge of the tool bar, the small arrow at the
+    // right side moves them in, the one at the left side moves them back
+    FMoreButton, FLessButton: TSpeedButton;
+    FToolButtons: array[0..2] of TSpeedButton;
+    FToolsShown: Boolean;
+    FToolTimer: TTimer;
     FSortMenu: TPopupMenu;
     FToolClip: TPanel;
     FProgress: TMobileProgressStrip;
     FProgressTimer: TTimer;
     FUndoBar: TMobileUndoBar;
     FOperations: TMobileOperationsDialog;
+    FToolMax: Integer;
     FToolOffset, FToolDownX, FToolStartOffset: Integer;
     FToolTracking, FToolDragged: Boolean;
     FSideBar: TMobileSideBar;
@@ -188,6 +208,10 @@ type
     procedure MenuButtonClick(Sender: TObject);
     procedure ToolClipResize(Sender: TObject);
     procedure UpdateToolBarBounds;
+    procedure MoreButtonClick(Sender: TObject);
+    procedure ToolButtonClick(Sender: TObject);
+    procedure ToolTimer(Sender: TObject);
+    function GetToolsWidth: Integer;
     procedure SortButtonClick(Sender: TObject);
     procedure SortMenuClick(Sender: TObject);
     procedure UserInput(Sender: TObject; Msg: Cardinal);
@@ -208,6 +232,8 @@ type
     procedure FormVisibleChanged(Sender: TObject; Form: TCustomForm);
     procedure FormAdded(Sender: TObject; Form: TCustomForm);
     procedure FormVisibleChanging(Sender: TObject);
+    procedure StartState;
+    procedure StateTimer(Sender: TObject);
     procedure BackButtonClick(Sender: TObject);
     procedure FormMenuClick(Sender: TObject);
     procedure CardResize(Sender: TObject);
@@ -271,12 +297,13 @@ var
   H: Integer;
 begin
   Canvas.Brush.Style:= bsSolid;
-  Canvas.Brush.Color:= clBtnFace;
+  // The same color as the tool bar below it
+  Canvas.Brush.Color:= clForm;
   Canvas.FillRect(ClientRect);
   if not FActive then Exit;
   H:= Max(2, MobilePx(4));
   R:= Classes.Rect(0, (ClientHeight - H) div 2, ClientWidth, (ClientHeight - H) div 2 + H);
-  DrawProgress(Canvas, R, FProgress, ColorToRGB(clBtnFace), ColorToRGB(clBtnText));
+  DrawProgress(Canvas, R, FProgress, ColorToRGB(clForm), ColorToRGB(clBtnText));
 end;
 
 procedure TMobileProgressStrip.MouseUp(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
@@ -564,6 +591,48 @@ end;
 
 { TLayoutHelper }
 
+procedure TLayoutHelper.StartState;
+begin
+  if Assigned(FStateTimer) then Exit;
+  FStateTimer:= TTimer.Create(frmMain);
+  FStateTimer.Interval:= 100;
+  FStateTimer.OnTimer:= @StateTimer;
+end;
+
+procedure TLayoutHelper.StateTimer(Sender: TObject);
+
+  function Restore(AView: TFileView): Boolean;
+  begin
+    Result:= not (AView is TTouchFileView) or TTouchFileView(AView).RestoreSaved;
+  end;
+
+var
+  ALeft, ARight: Boolean;
+begin
+  FStateTimer.Enabled:= False;
+  if FRestored then
+  begin
+    frmMain.SaveTabs;
+    Exit;
+  end;
+  ALeft:= Restore(frmMain.FrameLeft);
+  ARight:= Restore(frmMain.FrameRight);
+  Inc(FRestoreCount);
+  FRestored:= (ALeft and ARight) or (FRestoreCount > 50);
+  FStateTimer.Enabled:= not FRestored;
+end;
+
+procedure MobileStateChanged;
+begin
+  if (LayoutHelper = nil) or not LayoutHelper.FRestored then Exit;
+  with LayoutHelper.FStateTimer do
+  begin
+    Enabled:= False;
+    Interval:= 2000;
+    Enabled:= True;
+  end;
+end;
+
 procedure TLayoutHelper.TestTimer(Sender: TObject);
 begin
   TTimer(Sender).Enabled:= False;
@@ -675,6 +744,12 @@ var
   ACommand: String;
 begin
   ACommand:= frmMain.GetFunctionButtonCommand(TControl(Sender).Tag);
+  // There are no files in the places, bookmarks and trash
+  if (frmMain.ActiveFrame is TTouchFileView) and TTouchFileView(frmMain.ActiveFrame).PlacesMode then
+  begin
+    MobileShowToast(rsMobileNotHere);
+    Exit;
+  end;
   with frmMain.Commands do
   begin
     if SameText(ACommand, 'cm_Copy') then
@@ -711,14 +786,21 @@ begin
 end;
 
 function TMobileSideBar.GetButtonRect(AIndex: Integer): TRect;
+const
+  SWITCH_FIRST = 5;
+  SWITCH_COUNT = Length(SIDE_BUTTONS) - SWITCH_FIRST;
 var
-  AHeight: Integer;
+  AHeight, AOffset: Integer;
 begin
   AHeight:= Min(MobilePx(44), ClientHeight div Length(SIDE_BUTTONS));
   Result:= Classes.Rect(0, AIndex * AHeight, ClientWidth, (AIndex + 1) * AHeight);
-  // The arrows are at the bottom, the other ones at the top
+  // The arrows are in the middle of the screen, the other ones at the top
   if SIDE_BUTTONS[AIndex] = sbSwitch then
-    OffsetRect(Result, 0, ClientHeight - Length(SIDE_BUTTONS) * AHeight);
+  begin
+    AOffset:= (frmMain.ClientHeight div 2) - frmMain.ScreenToClient(ClientOrigin).Y - (SWITCH_COUNT * AHeight) div 2;
+    AOffset:= Max(SWITCH_FIRST * AHeight, Min(AOffset, ClientHeight - SWITCH_COUNT * AHeight));
+    OffsetRect(Result, 0, AOffset - SWITCH_FIRST * AHeight);
+  end;
 end;
 
 function TMobileSideBar.GetButtonAt(X, Y: Integer): Integer;
@@ -758,7 +840,9 @@ begin
   for I:= Low(SIDE_BUTTONS) to High(SIDE_BUTTONS) do
   begin
     R:= GetButtonRect(I);
-    if FPressed = I then
+    // All the arrows are one button
+    if (FPressed >= 0) and ((FPressed = I) or
+       ((SIDE_BUTTONS[FPressed] = sbSwitch) and (SIDE_BUTTONS[I] = sbSwitch))) then
     begin
       Canvas.Brush.Color:= RGBToColor(
         (Red(ColorToRGB(ABackColor)) * 4 + Red(ColorToRGB(ATextColor))) div 5,
@@ -861,7 +945,7 @@ end;
 
 procedure TMobileSideBar.MouseUp(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
 var
-  APressed: Integer;
+  APressed, AReleased: Integer;
 begin
   inherited MouseUp(Button, Shift, X, Y);
   if Button = mbLeft then
@@ -869,7 +953,9 @@ begin
     APressed:= FPressed;
     FPressed:= -1;
     Invalidate;
-    if (APressed >= 0) and (APressed = GetButtonAt(X, Y)) then
+    AReleased:= GetButtonAt(X, Y);
+    if (APressed >= 0) and (AReleased >= 0) and
+       (SIDE_BUTTONS[APressed] = SIDE_BUTTONS[AReleased]) then
     begin
       case SIDE_BUTTONS[APressed] of
         sbSwitch: frmMain.Commands.cm_FocusSwap([]);
@@ -1522,6 +1608,16 @@ begin
   AForm.BringToFront;
 end;
 
+procedure RemoveToolTips(AControl: TWinControl);
+var
+  I: Integer;
+begin
+  if AControl is TCustomTreeView then
+    with TTreeView(AControl) do Options:= Options - [tvoToolTips];
+  for I:= 0 to AControl.ControlCount - 1 do
+    if AControl.Controls[I] is TWinControl then RemoveToolTips(TWinControl(AControl.Controls[I]));
+end;
+
 procedure TLayoutHelper.FormVisibleChanging(Sender: TObject);
 var
   AForm: TCustomForm;
@@ -1537,6 +1633,8 @@ begin
     if Assigned(AOverlay) then AOverlay.Visible:= False;
     Exit;
   end;
+  // A hint of a cut text would be another window of the application
+  RemoveToolTips(AForm);
   // Only when the window is going to be shown
   if not (IsEmbeddable(AForm) or ((AForm.Parent = frmMain) and Assigned(FindOverlay(AForm)))) then Exit;
 
@@ -1702,8 +1800,71 @@ begin
     MobileShowMainMenu(ClientToScreen(Classes.Point(Width, Height)));
 end;
 
+function TLayoutHelper.GetToolsWidth: Integer;
+begin
+  Result:= gToolBarButtonSize * Length(FToolButtons);
+end;
+
+procedure TLayoutHelper.MoreButtonClick(Sender: TObject);
+var
+  I: Integer;
+begin
+  FToolsShown:= not FToolsShown;
+  if FToolsShown then
+  begin
+    for I:= Low(FToolButtons) to High(FToolButtons) do FToolButtons[I].Visible:= True;
+  end;
+  FMoreButton.Visible:= not FToolsShown;
+  FLessButton.Visible:= FToolsShown;
+  if FToolsShown then
+  begin
+    FToolClip.AnchorSideLeft.Side:= asrRight;
+    FToolClip.AnchorSideLeft.Control:= FLessButton;
+    FToolClip.AnchorSideRight.Control:= FMenuButton;
+  end
+  else begin
+    FToolClip.AnchorSideLeft.Side:= asrLeft;
+    FToolClip.AnchorSideLeft.Control:= FTopPanel;
+    FToolClip.AnchorSideRight.Control:= FMoreButton;
+  end;
+  FToolTimer.Enabled:= True;
+end;
+
+procedure TLayoutHelper.ToolTimer(Sender: TObject);
+var
+  I, ATarget, AStep: Integer;
+begin
+  if FToolsShown then
+    ATarget:= FToolMax
+  else
+    ATarget:= 0;
+  AStep:= (ATarget - FToolOffset) div 3;
+  if AStep = 0 then
+  begin
+    FToolTimer.Enabled:= False;
+    FToolOffset:= ATarget;
+    if not FToolsShown then
+      for I:= Low(FToolButtons) to High(FToolButtons) do FToolButtons[I].Visible:= False;
+  end
+  else
+    FToolOffset:= FToolOffset + AStep;
+  UpdateToolBarBounds;
+end;
+
+procedure TLayoutHelper.ToolButtonClick(Sender: TObject);
+begin
+  frmMain.Commands.Commands.ExecuteCommand(MOBILE_TOOLS[TControl(Sender).Tag], []);
+end;
+
 procedure TLayoutHelper.TopPanelResize(Sender: TObject);
 begin
+  if FMoreButton.Width <> (gToolBarButtonSize * 5) div 8 then
+  begin
+    FMoreButton.Width:= (gToolBarButtonSize * 5) div 8;
+    FLessButton.Width:= FMoreButton.Width;
+  end;
+  FMoreButton.Height:= gToolBarButtonSize;
+  FLessButton.Height:= gToolBarButtonSize;
   // The form scaling makes the button bigger, keep it the same as the tool
   // bar buttons, so the tool bar is not wrapped too early
   if (FMenuButton.Width <> gToolBarButtonSize) or (FMenuButton.Height <> gToolBarButtonSize) then
@@ -1863,6 +2024,7 @@ end;
 
 procedure TLayoutHelper.UpdateToolBarBounds;
 var
+  ABar: Integer;
   I, AWidth, AHeight: Integer;
 begin
   if not Assigned(FToolClip) then Exit;
@@ -1879,10 +2041,25 @@ begin
   end;
   Inc(AWidth, FSortButton.Width);
   if FToolClip.Height <> AHeight then FToolClip.Height:= AHeight;
-  FToolOffset:= Max(0, Min(FToolOffset, AWidth - FToolClip.ClientWidth));
-  frmMain.MainToolBar.SetBounds(-FToolOffset, 0, AWidth - FSortButton.Width, AHeight);
+  ABar:= AWidth;
+  if FToolButtons[0].Visible then Inc(AWidth, GetToolsWidth);
+  FToolMax:= Max(0, AWidth - FToolClip.ClientWidth);
+  // No button is cut at the left side when the tools are shown
+  if FToolsShown then
+    with frmMain.MainToolBar do
+      for I:= 0 to ButtonCount - 1 do
+        if Buttons[I].Visible and (Buttons[I].Width >= gToolBarButtonSize div 2) and
+           (Buttons[I].Left >= FToolMax) then
+        begin
+          FToolMax:= Buttons[I].Left;
+          Break;
+        end;
+  FToolOffset:= Max(0, Min(FToolOffset, Max(FToolMax, 0)));
+  frmMain.MainToolBar.SetBounds(-FToolOffset, 0, ABar - FSortButton.Width, AHeight);
   // Just behind the last button (the binoculars)
-  FSortButton.SetBounds(AWidth - FSortButton.Width - FToolOffset, 0, FSortButton.Width, AHeight);
+  FSortButton.SetBounds(ABar - FSortButton.Width - FToolOffset, 0, FSortButton.Width, AHeight);
+  for I:= Low(FToolButtons) to High(FToolButtons) do
+    FToolButtons[I].SetBounds(ABar + I * gToolBarButtonSize - FToolOffset, 0, gToolBarButtonSize, AHeight);
 end;
 
 procedure TLayoutHelper.ToolClipResize(Sender: TObject);
@@ -1892,12 +2069,14 @@ end;
 
 procedure TLayoutHelper.UserInput(Sender: TObject; Msg: Cardinal);
 var
+  I: Integer;
   AControl: TControl;
   APoint: TPoint;
 begin
 
   if not Assigned(FToolClip) then Exit;
-  if not ((Sender = frmMain.MainToolBar) or (Sender = FSortButton) or
+  if not ((Sender = frmMain.MainToolBar) or (Sender = FSortButton) or (Sender = FToolButtons[0]) or
+          (Sender = FToolButtons[1]) or (Sender = FToolButtons[2]) or
           ((Sender is TControl) and (TControl(Sender).Parent = frmMain.MainToolBar))) then
   begin
     if Msg = LM_LBUTTONUP then FToolTracking:= False;
@@ -1934,6 +2113,8 @@ begin
           if Assigned(AControl) then
             AControl.ControlState:= AControl.ControlState - [csClicked];
           FSortButton.ControlState:= FSortButton.ControlState - [csClicked];
+          for I:= Low(FToolButtons) to High(FToolButtons) do
+            FToolButtons[I].ControlState:= FToolButtons[I].ControlState - [csClicked];
         end;
         FToolTracking:= False;
       end;
@@ -1941,8 +2122,19 @@ begin
 end;
 
 procedure TLayoutHelper.UpdateTopPanel;
+
+  procedure LoadGlyph(AButton: TSpeedButton; const AName: String; ASize: Integer);
+  var
+    AGlyph: TBitmap;
+  begin
+    AGlyph:= PixMapManager.GetThemeIcon(AName, ASize);
+    if AGlyph = nil then Exit;
+    AButton.Glyph.Assign(AGlyph);
+    AGlyph.Free;
+  end;
+
 var
-  X, Y, I, D, ASize: Integer;
+  I: Integer;
   ABitmap: TBitmap;
 begin
   with frmMain do
@@ -1966,7 +2158,7 @@ begin
 
     if not Assigned(FTopPanel) then
     begin
-      // The tool bar and the main menu button (three dots) after it
+      // The tool bar and the main menu button after it
       FTopPanel:= TPanel.Create(frmMain);
       FTopPanel.Parent:= frmMain;
       FTopPanel.Align:= alTop;
@@ -1991,8 +2183,26 @@ begin
       FToolClip.Caption:= EmptyStr;
       FToolClip.Anchors:= [akTop, akLeft, akRight];
       FToolClip.AnchorSideTop.Control:= FTopPanel;
+      FMoreButton:= TSpeedButton.Create(FTopPanel);
+      FMoreButton.Parent:= FTopPanel;
+      FMoreButton.Flat:= True;
+      FMoreButton.OnClick:= @MoreButtonClick;
+      FMoreButton.Anchors:= [akTop, akRight];
+      FMoreButton.AnchorSideTop.Control:= FTopPanel;
+      FMoreButton.AnchorSideRight.Control:= FMenuButton;
+      FMoreButton.AnchorSideRight.Side:= asrLeft;
+
+      FLessButton:= TSpeedButton.Create(FTopPanel);
+      FLessButton.Parent:= FTopPanel;
+      FLessButton.Flat:= True;
+      FLessButton.OnClick:= @MoreButtonClick;
+      FLessButton.Anchors:= [akTop, akLeft];
+      FLessButton.AnchorSideTop.Control:= FTopPanel;
+      FLessButton.AnchorSideLeft.Control:= FTopPanel;
+      FLessButton.Visible:= False;
+
       FToolClip.AnchorSideLeft.Control:= FTopPanel;
-      FToolClip.AnchorSideRight.Control:= FMenuButton;
+      FToolClip.AnchorSideRight.Control:= FMoreButton;
       FToolClip.AnchorSideRight.Side:= asrLeft;
       FToolClip.OnResize:= @ToolClipResize;
 
@@ -2001,6 +2211,20 @@ begin
       FSortButton.Parent:= FToolClip;
       FSortButton.Flat:= True;
       FSortButton.OnClick:= @SortButtonClick;
+
+      for I:= Low(FToolButtons) to High(FToolButtons) do
+      begin
+        FToolButtons[I]:= TSpeedButton.Create(FTopPanel);
+        FToolButtons[I].Parent:= FToolClip;
+        FToolButtons[I].Flat:= True;
+        FToolButtons[I].Tag:= I;
+        FToolButtons[I].Visible:= False;
+        FToolButtons[I].OnClick:= @ToolButtonClick;
+      end;
+      FToolTimer:= TTimer.Create(FTopPanel);
+      FToolTimer.Enabled:= False;
+      FToolTimer.Interval:= 15;
+      FToolTimer.OnTimer:= @ToolTimer;
 
       MainToolBar.Parent:= FToolClip;
       MainToolBar.Align:= alNone;
@@ -2011,24 +2235,10 @@ begin
       Application.AddOnUserInputHandler(@UserInput);
     end;
 
-    // Three dots
-    ASize:= gToolBarIconSize;
-    ABitmap:= TBitmap.Create;
+    // Main menu
+    ABitmap:= PixMapManager.GetThemeIcon('cm_options', gToolBarIconSize);
+    if Assigned(ABitmap) then
     try
-      ABitmap.SetSize(ASize, ASize);
-      ABitmap.Canvas.Brush.Color:= clFuchsia;
-      ABitmap.Canvas.FillRect(0, 0, ASize, ASize);
-      ABitmap.Canvas.Pen.Style:= psClear;
-      ABitmap.Canvas.Brush.Color:= ColorToRGB(clBtnText);
-      D:= Max(1, ASize div 12);
-      X:= ASize div 2;
-      for I:= -1 to 1 do
-      begin
-        Y:= ASize div 2 + I * (ASize div 3);
-        ABitmap.Canvas.Ellipse(X - D, Y - D, X + D + 1, Y + D + 1);
-      end;
-      ABitmap.TransparentColor:= clFuchsia;
-      ABitmap.Transparent:= True;
       FMenuButton.Glyph.Assign(ABitmap);
     finally
       ABitmap.Free;
@@ -2045,6 +2255,11 @@ begin
     end;
     FSortButton.Width:= gToolBarButtonSize;
     FSortButton.Height:= gToolBarButtonSize;
+    LoadGlyph(FMoreButton, 'mobile-more', (gToolBarIconSize * 3) div 4);
+    LoadGlyph(FLessButton, 'mobile-less', (gToolBarIconSize * 3) div 4);
+    for I:= Low(FToolButtons) to High(FToolButtons) do
+      LoadGlyph(FToolButtons[I], LowerCase(MOBILE_TOOLS[I]), gToolBarIconSize);
+    TopPanelResize(nil);
 
     UpdateToolBarButtons;
     MainToolBar.Visible:= True;
@@ -2175,7 +2390,7 @@ begin
 
   with frmMain do
   begin
-    // The main menu is shown as a popup menu by the three dots button
+    // The main menu is shown as a popup menu by the button after the tool bar
     if Assigned(frmMain.Menu) then frmMain.Menu:= nil;
     // The menu bar can be hidden only when the window exists
     Application.QueueAsyncCall(@LayoutHelper.HideMainMenu, 0);
@@ -2212,6 +2427,9 @@ begin
 
   MobileHookPopupMenus;
   MobileHookInput;
+  Application.ShowHint:= False;
+  LayoutHelper.StartState;
+  fMsg.OnCopied:= @MobileShowToast;
   if not TestCommandQueued then
   begin
     TestCommandQueued:= True;

@@ -26,7 +26,7 @@ unit uMobileUI;
 interface
 
 uses
-  Classes, SysUtils, Types, Menus, Forms, ActnList, Controls, Graphics, SynEdit;
+  Classes, SysUtils, Types, Menus, Forms, ActnList, Controls, Graphics, SynEdit, uTrash;
 
 {en
    Shows a popup menu inside the window and waits until it is closed.
@@ -69,10 +69,6 @@ function BlendColor(AColor, BColor: TColor; APercent: Integer): TColor;
 }
 procedure MobileShowSettings;
 {en
-   Shows list of the bookmarks, APath is the folder which can be added
-}
-procedure MobileShowBookmarks(const APath: String);
-{en
    Shows the mark/unmark files dialog.
 }
 procedure MobileShowMarkDialog;
@@ -109,9 +105,17 @@ procedure MobileEmptyTrash;
 }
 procedure MobileShowTrashMenu(X, Y: Integer);
 {en
-   Shows deleted files, they can be restored or deleted for good
+   Shows what can be done with a deleted item, returns @true if it was changed
 }
-procedure MobileShowTrash;
+function MobileTrashItemMenu(const AItem: TTrashedItem; X, Y: Integer): Boolean;
+{en
+   Shows what can be done with a bookmark, returns @true if it was changed
+}
+function MobileBookmarkItemMenu(AIndex, X, Y: Integer): Boolean;
+{en
+   Mount points which can have their own trash
+}
+function MobileTrashMounts: TStringList;
 
 {en
    Hides the menu bar of a window, Qt keeps it visible otherwise.
@@ -142,7 +146,7 @@ uses
   SynEditWrappedView, SynEditMouseCmds, uPixMapManager, uMobileIcons,
   Math, GraphType, IntfGraphics, FPImage, LazUTF8, Process, uGlobsPaths, uGlobs, uLng, uMobile, uEarlyConfig,
   uShowMsg, uTouchFileView, fMain, fOptionsFrame, DateUtils, uFile, uFileView, uFileSource,
-  uHotDir, uTrash, uDCUtils, uTypes,
+  uHotDir, uDCUtils, uTypes,
   uFileSystemFileSource, uSearchResultFileSource, uFindFiles, uFindThread, uFileSourceProperty
 {$IF DEFINED(LCLQT5)}
   , WSLCLClasses, QtWSMenus, QtWSComCtrls, qtwidgets, qtobjects, qt5, qtint, QtWSDialogs, InterfaceBase, Dialogs, DCOSUtils, uSysFolders, uXdg
@@ -291,49 +295,6 @@ type
 
   { TMobileFindDialog }
 
-  {en
-     List of the bookmarks (directory hotlist)
-  }
-  TMobileBookmarks = class
-  private
-    FOverlay: TMobileOverlay;
-    FList: TMobileList;
-    FPath: String;
-    FMenu: TPopupMenu;
-    FIndex: Integer;
-    function Neighbour(AIndex, ADelta: Integer): Integer;
-    procedure Fill;
-    procedure Changed;
-    procedure AddFolder(const AFolder: String);
-    procedure RowClick(Sender: TObject; AIndex: Integer);
-    procedure MenuClick(Sender: TObject);
-    procedure Close(Data: PtrInt);
-  public
-    constructor Create(const APath: String);
-    destructor Destroy; override;
-  end;
-
-  { TMobileTrash }
-
-  {en
-     List of the deleted files
-  }
-  TMobileTrash = class
-  private
-    FOverlay: TMobileOverlay;
-    FList: TMobileList;
-    FItems: TTrashedItems;
-    procedure Fill;
-    procedure RowClick(Sender: TObject; AIndex: Integer);
-    procedure ItemMenu(AIndex: PtrInt);
-    procedure Close(Data: PtrInt);
-  public
-    constructor Create;
-    destructor Destroy; override;
-  end;
-
-  { TMobileFindDialog }
-
   TMobileFindDialog = class
   private
     FOverlay: TMobileOverlay;
@@ -377,8 +338,6 @@ var
   OpenedMenu: TMobileMenu = nil;
   MainMenu: TPopupMenu = nil;
   Settings: TMobileSettings = nil;
-  Bookmarks: TMobileBookmarks = nil;
-  Trash: TMobileTrash = nil;
   MarkDialog: TMobileMarkDialog = nil;
   FindDialog: TMobileFindDialog = nil;
 
@@ -1719,10 +1678,7 @@ begin
   end;
 end;
 
-{en
-   Mount points which can have their own trash
-}
-function TrashMounts: TStringList;
+function MobileTrashMounts: TStringList;
 var
   I: Integer;
 begin
@@ -1736,13 +1692,19 @@ end;
 
 procedure MobileEmptyTrash;
 var
-  ASize: String;
+  ASize, AError: String;
   AMounts: TStringList;
 begin
-  AMounts:= TrashMounts;
+  AMounts:= MobileTrashMounts;
   try
     ASize:= cnvFormatFileSize(GetTrashSize(AMounts), uoscHeader);
-    if msgYesNo(rsMobileTrashAsk + ' (' + ASize + ')') then EmptyTrash(AMounts);
+    if msgYesNo(rsMobileTrashAsk + ' (' + ASize + ')') then
+    begin
+      AError:= EmptyTrash(AMounts);
+      if Length(AError) > 0 then
+        msgError(Format(rsMobileTrashDeleteFailed, [rsMobilePlaceTrash]) + LineEnding + AError);
+      if frmMain.ActiveFrame is TTouchFileView then TTouchFileView(frmMain.ActiveFrame).ReloadPlaces;
+    end;
   finally
     AMounts.Free;
   end;
@@ -1978,93 +1940,8 @@ begin
   Settings:= TMobileSettings.Create;
 end;
 
-{ TMobileBookmarks }
-
-function AddBookmark(const AFolder: String): Boolean; forward;
-function EditBookmark(AIndex: Integer): Boolean; forward;
-
 const
-  BOOKMARK_ADD = -1;
-  BOOKMARK_CHOOSE = -2;
   BOOKMARK_ICON = 32;
-
-constructor TMobileBookmarks.Create(const APath: String);
-
-  procedure AddItem(const ACaption: String; ATag: Integer);
-  var
-    AItem: TMenuItem;
-  begin
-    AItem:= TMenuItem.Create(FMenu);
-    AItem.Caption:= ACaption;
-    AItem.Tag:= ATag;
-    AItem.OnClick:= @MenuClick;
-    FMenu.Items.Add(AItem);
-  end;
-
-var
-  ASpace: TPanel;
-begin
-  FPath:= APath;
-  FOverlay:= TMobileOverlay.CreateFor(frmMain, False);
-  // Space for the display cutout
-  ASpace:= TPanel.Create(FOverlay);
-  ASpace.BevelOuter:= bvNone;
-  ASpace.Color:= clBlack;
-  ASpace.ParentBackground:= False;
-  ASpace.Height:= MobileTopMargin;
-  ASpace.Align:= alTop;
-  ASpace.Visible:= MobileTopMargin > 0;
-  ASpace.Parent:= FOverlay;
-  FList:= TMobileList.Create(FOverlay);
-  FList.Parent:= FOverlay;
-  FList.Align:= alClient;
-  FList.OnRowClick:= @RowClick;
-  FMenu:= TPopupMenu.Create(FOverlay);
-  AddItem(rsMobileBookmarkEdit, 1);
-  AddItem(rsMobileBookmarkUp, 2);
-  AddItem(rsMobileBookmarkDown, 3);
-  AddItem(rsMobileBookmarkDelete, 4);
-  Fill;
-  FOverlay.Show;
-  FOverlay.BringToFront;
-end;
-
-destructor TMobileBookmarks.Destroy;
-begin
-  FOverlay.Free;
-  inherited Destroy;
-end;
-
-procedure TMobileBookmarks.Fill;
-var
-  I, AOffset: Integer;
-begin
-  AOffset:= FList.FOffset;
-  FList.Clear;
-  FList.Add(mrkBack, '‹  ' + rsMobileBookmarks);
-  if Length(FPath) > 0 then
-    FList.Add(mrkItem, '+  ' + rsMobileBookmarkAdd, FPath, Pointer(PtrInt(BOOKMARK_ADD)));
-  FList.Add(mrkItem, '+  ' + rsMobileBookmarkChoose, EmptyStr, Pointer(PtrInt(BOOKMARK_CHOOSE)));
-  FList.Add(mrkSection, rsMobileBookmarks);
-  // Submenus and separators, which can be made on a desktop, are left alone
-  for I:= 0 to gDirectoryHotlist.Count - 1 do
-    with gDirectoryHotlist.HotDir[I] do
-      if Dispatcher = hd_CHANGEPATH then
-        FList.SetIcon(FList.Add(mrkItem, HotDirName, HotDirPath, Pointer(PtrInt(I))),
-                      MobileNamedIcon(Icon, MobilePx(BOOKMARK_ICON)));
-  FList.SetOffset(AOffset);
-end;
-
-procedure TMobileBookmarks.Changed;
-begin
-  SaveGlobs;
-  Fill;
-end;
-
-procedure TMobileBookmarks.AddFolder(const AFolder: String);
-begin
-  if AddBookmark(AFolder) then Changed;
-end;
 
 function AddBookmark(const AFolder: String): Boolean;
 var
@@ -2098,7 +1975,10 @@ begin
   end;
 end;
 
-function TMobileBookmarks.Neighbour(AIndex, ADelta: Integer): Integer;
+{en
+   Index of the bookmark before or after the given one, -1 when there is none
+}
+function NextBookmark(AIndex, ADelta: Integer): Integer;
 begin
   Result:= AIndex + ADelta;
   while (Result >= 0) and (Result < gDirectoryHotlist.Count) do
@@ -2111,65 +1991,42 @@ begin
   Result:= -1;
 end;
 
-procedure TMobileBookmarks.RowClick(Sender: TObject; AIndex: Integer);
+function AddMenuItem(AMenu: TPopupMenu; const ACaption: String; AEnabled: Boolean = True): TMenuItem;
+begin
+  Result:= TMenuItem.Create(AMenu);
+  Result.Caption:= ACaption;
+  Result.Enabled:= AEnabled;
+  AMenu.Items.Add(Result);
+end;
+
+function MobileBookmarkItemMenu(AIndex, X, Y: Integer): Boolean;
 var
-  AFolder: String;
-  APoint: TPoint;
+  AMenu: TPopupMenu;
+  AItem: TMenuItem;
+  AChoice: Integer = -1;
 begin
-  if FList.FRows[AIndex].Kind = mrkBack then
-  begin
-    Application.QueueAsyncCall(@Close, 0);
-    Exit;
+  Result:= False;
+  if (AIndex < 0) or (AIndex >= gDirectoryHotlist.Count) then Exit;
+  AMenu:= TPopupMenu.Create(nil);
+  try
+    AddMenuItem(AMenu, rsMobileBookmarkEdit);
+    AddMenuItem(AMenu, rsMobileBookmarkUp, NextBookmark(AIndex, -1) >= 0);
+    AddMenuItem(AMenu, rsMobileBookmarkDown, NextBookmark(AIndex, 1) >= 0);
+    AddMenuItem(AMenu, rsMobileBookmarkDelete);
+    AItem:= ShowMenuItems(AMenu.Items, X, Y);
+    if Assigned(AItem) then AChoice:= AItem.MenuIndex;
+  finally
+    AMenu.Free;
   end;
-  FIndex:= PtrInt(FList.FRows[AIndex].Data);
-  case FIndex of
-    BOOKMARK_ADD: AddFolder(FPath);
-    BOOKMARK_CHOOSE:
-      begin
-        AFolder:= GetHomeDir;
-        if SelectDirectory(rsMobileBookmarkChoose, AFolder, AFolder) then AddFolder(AFolder);
-      end;
-    else begin
-      FMenu.Items[1].Enabled:= Neighbour(FIndex, -1) >= 0;
-      FMenu.Items[2].Enabled:= Neighbour(FIndex, 1) >= 0;
-      APoint:= FList.ClientToScreen(Classes.Point(MobilePx(48), FList.RowTop(AIndex) + FList.RowHeight(AIndex)));
-      MobileHookPopupMenus;
-      FMenu.PopUp(APoint.X, APoint.Y);
-    end;
+  case AChoice of
+    0: if not EditBookmark(AIndex) then Exit;
+    1: gDirectoryHotlist.Exchange(AIndex, NextBookmark(AIndex, -1));
+    2: gDirectoryHotlist.Exchange(AIndex, NextBookmark(AIndex, 1));
+    3: gDirectoryHotlist.DeleteHotDir(AIndex);
+    else Exit;
   end;
-end;
-
-procedure TMobileBookmarks.MenuClick(Sender: TObject);
-var
-  AOther: Integer;
-begin
-  if (FIndex < 0) or (FIndex >= gDirectoryHotlist.Count) then Exit;
-  case TMenuItem(Sender).Tag of
-    1: if not EditBookmark(FIndex) then Exit;
-    2, 3:
-       begin
-         if TMenuItem(Sender).Tag = 2 then
-           AOther:= Neighbour(FIndex, -1)
-         else
-           AOther:= Neighbour(FIndex, 1);
-         if AOther < 0 then Exit;
-         gDirectoryHotlist.Exchange(FIndex, AOther);
-       end;
-    4: gDirectoryHotlist.DeleteHotDir(FIndex);
-  end;
-  Changed;
-end;
-
-procedure TMobileBookmarks.Close(Data: PtrInt);
-begin
-  if Bookmarks = Self then Bookmarks:= nil;
-  Free;
-end;
-
-procedure MobileShowBookmarks(const APath: String);
-begin
-  if Assigned(Bookmarks) then Exit;
-  Bookmarks:= TMobileBookmarks.Create(APath);
+  SaveGlobs;
+  Result:= True;
 end;
 
 procedure MobileShowBookmarkMenu(X, Y: Integer; AEdit: Boolean);
@@ -2245,7 +2102,7 @@ begin
           gDirectoryHotlist.DeleteHotDir(ASame);
           SaveGlobs;
         end;
-    -3: MobileShowBookmarks(APath);
+    -3: AView.ShowPage(ppBookmarks);
     else if AIndex >= 0 then
       AView.OpenFolder(mbExpandFileName(gDirectoryHotlist.HotDir[AIndex].HotDirPath));
   end;
@@ -2268,134 +2125,46 @@ begin
   if Assigned(AItem) then MobileEmptyTrash;
 end;
 
-{ TMobileTrash }
-
-constructor TMobileTrash.Create;
+function MobileTrashItemMenu(const AItem: TTrashedItem; X, Y: Integer): Boolean;
 var
-  ASpace: TPanel;
-begin
-  FOverlay:= TMobileOverlay.CreateFor(frmMain, False);
-  // Space for the display cutout
-  ASpace:= TPanel.Create(FOverlay);
-  ASpace.BevelOuter:= bvNone;
-  ASpace.Color:= clBlack;
-  ASpace.ParentBackground:= False;
-  ASpace.Height:= MobileTopMargin;
-  ASpace.Align:= alTop;
-  ASpace.Visible:= MobileTopMargin > 0;
-  ASpace.Parent:= FOverlay;
-  FList:= TMobileList.Create(FOverlay);
-  FList.Parent:= FOverlay;
-  FList.Align:= alClient;
-  FList.OnRowClick:= @RowClick;
-  FList.OnRowLongPress:= @RowClick;
-  Fill;
-  FOverlay.Show;
-  FOverlay.BringToFront;
-end;
-
-destructor TMobileTrash.Destroy;
-begin
-  FOverlay.Free;
-  inherited Destroy;
-end;
-
-procedure TMobileTrash.Fill;
-var
-  AFile: TFile;
-  AMounts: TStringList;
-  AName, AFolder: String;
-  I, AIndex, AOffset: Integer;
-begin
-  AMounts:= TrashMounts;
-  try
-    FItems:= ListTrash(AMounts);
-  finally
-    AMounts.Free;
-  end;
-  AOffset:= FList.FOffset;
-  FList.Clear;
-  FList.Add(mrkBack, '‹  ' + rsMobilePlaceTrash);
-  if Length(FItems) = 0 then
-    FList.FRows[FList.Add(mrkItem, rsMobileTrashNone)].Enabled:= False;
-  for I:= 0 to High(FItems) do
-  begin
-    AName:= ExtractFileName(FItems[I].Original);
-    if Length(AName) = 0 then AName:= ExtractFileName(FItems[I].Data);
-    AFolder:= ExtractFileDir(FItems[I].Original);
-    if Length(FItems[I].Deleted) > 0 then
-      AFolder:= Copy(FItems[I].Deleted, 1, 16) + '  ' + AFolder;
-    AIndex:= FList.Add(mrkItem, AName, AFolder, Pointer(PtrInt(I)));
-    try
-      AFile:= TFileSystemFileSource.CreateFileFromFile(FItems[I].Data);
-      try
-        FList.SetIcon(AIndex, PixMapManager.GetBitmap(
-          PixMapManager.GetIconByFile(AFile, True, True, sim_all_and_exe)));
-      finally
-        AFile.Free;
-      end;
-    except
-      // Deleted meanwhile
-      on EFileNotFound do ;
-    end;
-  end;
-  FList.SetOffset(AOffset);
-end;
-
-procedure TMobileTrash.RowClick(Sender: TObject; AIndex: Integer);
-begin
-  if FList.FRows[AIndex].Kind = mrkBack then
-    Application.QueueAsyncCall(@Close, 0)
-  else
-    // The list is filled again, so not from its own event
-    Application.QueueAsyncCall(@ItemMenu, AIndex);
-end;
-
-procedure TMobileTrash.ItemMenu(AIndex: PtrInt);
-var
-  P: TPoint;
   AMenu: TPopupMenu;
-  AItem: TMenuItem;
+  AMenuItem: TMenuItem;
   AFiles: TTrashedItems;
   AChoice: Integer = -1;
+  AName, AError, AFolder: String;
 begin
-  P:= FList.ClientToScreen(Classes.Point(MobilePx(48), FList.RowTop(AIndex) + FList.RowHeight(AIndex)));
+  Result:= False;
   AMenu:= TPopupMenu.Create(nil);
   try
-    AItem:= TMenuItem.Create(AMenu);
-    AItem.Caption:= rsMobileTrashRestore;
-    AMenu.Items.Add(AItem);
-    AItem:= TMenuItem.Create(AMenu);
-    AItem.Caption:= rsMobileTrashDelete;
-    AMenu.Items.Add(AItem);
-    SetLength(AFiles, 1);
-    AFiles[0]:= FItems[PtrInt(FList.FRows[AIndex].Data)];
-    AMenu.Items[0].Enabled:= Length(AFiles[0].Original) > 0;
-    AItem:= ShowMenuItems(AMenu.Items, P.X, P.Y);
-    if Assigned(AItem) then AChoice:= AItem.MenuIndex;
+    AddMenuItem(AMenu, rsMobileTrashRestore);
+    AddMenuItem(AMenu, rsMobileTrashDelete);
+    AMenuItem:= ShowMenuItems(AMenu.Items, X, Y);
+    if Assigned(AMenuItem) then AChoice:= AMenuItem.MenuIndex;
   finally
     AMenu.Free;
   end;
-  case AChoice of
-    0: if RestoreTrashedItems(AFiles) = 0 then msgError(rsMobileUndoFailed);
-    1: begin
-         if not msgYesNo(Format(rsMobileTrashDeleteAsk, [FList.FRows[AIndex].Title])) then Exit;
-         DeleteTrashedItem(AFiles[0]);
-       end;
-    else Exit;
+  if AChoice < 0 then Exit;
+  AName:= ExtractFileName(AItem.Original);
+  if Length(AName) = 0 then AName:= ExtractFileName(AItem.Data);
+  if AChoice = 0 then
+  begin
+    SetLength(AFiles, 1);
+    AFiles[0]:= AItem;
+    if Length(AItem.Original) = 0 then
+    begin
+      // It is not known where it was
+      AFolder:= GetHomeDir;
+      if not SelectDirectory(rsMobileTrashRestoreTo, AFolder, AFolder) then Exit;
+      AFiles[0].Original:= IncludeTrailingPathDelimiter(AFolder) + AName;
+    end;
+    if RestoreTrashedItems(AFiles) = 0 then msgError(rsMobileUndoFailed);
+  end
+  else begin
+    if not msgYesNo(Format(rsMobileTrashDeleteAsk, [AName])) then Exit;
+    if not DeleteTrashedItem(AItem, AError) then
+      msgError(Format(rsMobileTrashDeleteFailed, [AName]) + LineEnding + AError);
   end;
-  Fill;
-end;
-
-procedure TMobileTrash.Close(Data: PtrInt);
-begin
-  if Trash = Self then Trash:= nil;
-  Free;
-end;
-
-procedure MobileShowTrash;
-begin
-  if Trash = nil then Trash:= TMobileTrash.Create;
+  Result:= True;
 end;
 
 { TMobileMarkDialog }
@@ -2815,6 +2584,7 @@ end;
 procedure MobileShowFindDialog;
 begin
   if Assigned(FindDialog) then Exit;
+  if (frmMain.ActiveFrame is TTouchFileView) and TTouchFileView(frmMain.ActiveFrame).FindInPage then Exit;
   if not (fspSearchable in frmMain.ActiveFrame.FileSource.GetProperties) then
   begin
     msgWarning(rsMobileFindNotHere);

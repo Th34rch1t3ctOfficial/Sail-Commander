@@ -88,9 +88,9 @@ type
   end;
 
   // Frees 'Files'.
-  procedure ShowPackDlg(const TheOwner: TComponent;
-                        var params: TFileSourceConsultParams;
-                        const TargetPathInArchive: String);
+  function ShowPackDlg(const TheOwner: TComponent;
+                       var params: TFileSourceConsultParams;
+                       const TargetPathInArchive: String): Boolean;
 
 implementation
 
@@ -103,9 +103,9 @@ uses
   DCStrUtils, uMultiArc, uWcxModule, uTempFileSystemFileSource,
   uFileSourceCopyOperation, uShowForm, uShowMsg, uGlobsPaths;
 
-procedure ShowPackDlg(const TheOwner: TComponent;
-                      var params: TFileSourceConsultParams;
-                      const TargetPathInArchive: String);
+function ShowPackDlg(const TheOwner: TComponent;
+                     var params: TFileSourceConsultParams;
+                     const TargetPathInArchive: String): Boolean;
 var
   I: Integer;
   PackDialog: TfrmPackDlg;
@@ -150,7 +150,8 @@ begin
         edtPackCmd.Text := params.targetPath + FArchiveName + ExtensionSeparator + FArchiveType;
       end;
 
-    if (ShowModal = mrOK) then
+    Result:= (ShowModal = mrOK);
+    if Result then
     begin
       params.targetPath:= edtPackCmd.Text;
       FileSourceManager.confirmOperation( params );

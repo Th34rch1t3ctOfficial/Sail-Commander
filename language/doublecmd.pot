@@ -11615,22 +11615,6 @@ msgstr ""
 msgid "For example: *.bak or .cache"
 msgstr ""
 
-#: ulng.rsmobileopen
-msgid "Open"
-msgstr ""
-
-#: ulng.rsmobileopenwith
-msgid "Open with..."
-msgstr ""
-
-#: ulng.rsmobileopenview
-msgid "View"
-msgstr ""
-
-#: ulng.rsmobileopenedit
-msgid "Edit"
-msgstr ""
-
 #: ulng.rsmobilemarkinvert
 msgid "Invert selection"
 msgstr ""
@@ -11958,6 +11942,41 @@ msgstr ""
 #: ulng.rsmobilesorttype
 msgctxt "ulng.rsmobilesorttype"
 msgid "Type"
+msgstr ""
+
+#: ulng.rsmobiletextcopied
+msgctxt "ulng.rsmobiletextcopied"
+msgid "The text is copied"
+msgstr ""
+
+#: ulng.rsmobilemoveascopy
+msgctxt "ulng.rsmobilemoveascopy"
+msgid "Files can not be moved from here, only copied. Copy them?"
+msgstr ""
+
+#: ulng.rsmobiletrashhold
+msgctxt "ulng.rsmobiletrashhold"
+msgid "Hold an item to restore or delete it"
+msgstr ""
+
+#: ulng.rsmobiletrashdeletefailed
+msgctxt "ulng.rsmobiletrashdeletefailed"
+msgid "\"%s\" could not be deleted."
+msgstr ""
+
+#: ulng.rsmobiletrashrestoreto
+msgctxt "ulng.rsmobiletrashrestoreto"
+msgid "Choose where to restore it"
+msgstr ""
+
+#: ulng.rsmobilenothere
+msgctxt "ulng.rsmobilenothere"
+msgid "This does not work here"
+msgstr ""
+
+#: ulng.rsmobiletrashfind
+msgctxt "ulng.rsmobiletrashfind"
+msgid "Name in the trash:"
 msgstr ""
 
 #: ulng.rsmobilecopied

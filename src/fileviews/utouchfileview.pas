@@ -27,7 +27,7 @@ interface
 uses
   Classes, SysUtils, Controls, Graphics, ExtCtrls, LMessages, LCLType, Types, Menus,
   uDisplayFile, DCXmlConfig, uTypes, uFileView, uFileViewWithMainCtrl,
-  uFile, uFileSource, uFileProperty, uThumbnails;
+  uFile, uFileSource, uFileProperty, uThumbnails, uTrash;
 
 type
 
@@ -35,7 +35,12 @@ type
 
   THeaderZone = (hzNone, hzPath, hzCount, hzParent, hzHome, hzRefresh);
 
-  TPlaceKind = (pkFolder, pkNetwork, pkBookmarks, pkTrash);
+  TPlaceKind = (pkFolder, pkNetwork, pkBookmarks, pkTrash, pkBookmark, pkTrashed, pkInfo);
+
+  {en
+     Lists shown in the panel instead of files
+  }
+  TPlacePage = (ppPlaces, ppBookmarks, ppTrash);
 
   TMarkMode = (mmSelect, mmUnselect, mmInvert);
 
@@ -47,6 +52,7 @@ type
     Path: String;
     Space: String;
     Kind: TPlaceKind;
+    Index: Integer;    // Of the bookmark or of the deleted item
     Icon: TBitmap;
     Emblem: String;
   end;
@@ -93,6 +99,9 @@ type
     FPressed: Boolean;
     FPressedRow: Integer;
     FScrolling: Boolean;
+    // The finger moves to the opposite panel
+    FSwiping: Boolean;
+    FSwipe: Integer;
     FLongPress: Boolean;
     FDownPoint: TPoint;
     FDownOffset: Integer;
@@ -113,6 +122,7 @@ type
     function GetLineCount: Integer;
     procedure SetOffset(AValue: Integer);
     procedure StopKinetic;
+    function CanSwipe: Boolean;
     procedure tmKineticTimer(Sender: TObject);
     procedure tmLongPressTimer(Sender: TObject);
     procedure DrawRow(ARow: Integer; const ARect: TRect);
@@ -172,8 +182,12 @@ type
     // Places
     FPlaces: array of TPlace;
     FPlacesMode: Boolean;
-    FOpenMenu: TPopupMenu;
-    FOpenIndex: PtrInt;
+    FPage: TPlacePage;
+    FTrash: TTrashedItems;
+    FFilter: String;
+    // The list and the server which were shown when the application was closed
+    FSavedPage: Integer;
+    FSavedServer, FSavedPath: String;
     // Grid of big pictures (thumbnails) instead of the list
     FGridMode: Boolean;
     FColumns: Integer;
@@ -188,6 +202,10 @@ type
     procedure ThumbnailsRetrieverOnAbort(AStart: Integer; AList: TFPList);
     procedure ClearPlaces;
     procedure LoadPlaces;
+    procedure LoadBookmarks;
+    procedure LoadTrash;
+    function AddPlace(const AName, APath: String; AKind: TPlaceKind; AIcon: TBitmap): Integer;
+    procedure OpenServer(const AName, APath: String);
     procedure OpenPlace(AIndex: Integer);
     procedure ClearIcons;
     procedure LoadIcons;
@@ -209,8 +227,6 @@ type
     // Finger actions
     procedure TapFile(AIndex: PtrInt; AtIcon: Boolean);
     function IsHomeFolder(const APath: String): Boolean;
-    procedure ShowOpenMenu(AIndex: PtrInt);
-    procedure OpenMenuClick(Sender: TObject);
     function IsTextFile(AFile: TDisplayFile): Boolean;
     procedure LongPressPlace(AIndex: Integer);
     procedure LongPressFile(AIndex: PtrInt; const APoint: TPoint);
@@ -243,7 +259,18 @@ type
     procedure ChangePathToParent(AllowChangingFileSource: Boolean); override;
     procedure ReloadPlaces;
     procedure ShowPlaces;
+    procedure ShowPage(APage: TPlacePage);
     procedure HidePlaces;
+    {en
+       Looks for a name in the list which is shown, @false when it is
+       not possible to search in it this way
+    }
+    function FindInPage: Boolean;
+    {en
+       Shows what was shown when the application was closed,
+       @false when it should be tried again later
+    }
+    function RestoreSaved: Boolean;
     {en
        Shows a folder of the phone, also from the places, a server or an archive
     }
@@ -268,9 +295,9 @@ uses
   LCLIntf, LCLProc, Forms, Math, StdCtrls,
   DCOSUtils, DCStrUtils, uGlobs, uLng, uPixmapManager, uDCUtils, uFileFunctions,
   uFileSourceProperty, uFileViewWithGrid, uOrderedFileView, uMobile, uDrive,
-  uOSUtils, uSysFolders, uKeyboard, uHotDir, uMasks, uMobileUI, uOSForms, fMain,
+  uOSUtils, uSysFolders, uKeyboard, uHotDir, uMasks, uMobileUI, uMobileLayout, uOSForms, fMain,
   uFileViewWorker, uThumbFileView, uFileSourceUtil, uFileSourceManager,
-  uFileSystemFileSource, uWfxPluginFileSource, uVfsFileSource, uArchiveFileSource
+  uFileSystemFileSource, uFilePanelSelect, uMobileIcons, uShowForm, uFindEx, LazUTF8, uShowMsg, uWfxPluginFileSource, uVfsFileSource, uArchiveFileSource
 {$IF DEFINED(UNIX)}
   , uMimeType
 {$ENDIF}
@@ -517,7 +544,18 @@ begin
 
   // Current path, the places list has a title
   if V.FPlacesMode then
-    Canvas.TextOut(V.FMargin, V.FMargin div 2, rsMobilePlacesTitle)
+  begin
+    case V.FPage of
+      ppBookmarks: S:= rsMobileBookmarks;
+      ppTrash:
+        begin
+          S:= rsMobilePlaceTrash;
+          if Length(V.FFilter) > 0 then S:= S + ': ' + V.FFilter;
+        end;
+      else S:= rsMobilePlacesTitle;
+    end;
+    Canvas.TextOut(V.FMargin, V.FMargin div 2, S);
+  end
   else if V.FileSourcesCount > 0 then
   begin
     S:= V.CurrentPath;
@@ -810,6 +848,8 @@ begin
       begin
         FPressed:= True;
         FScrolling:= False;
+        FSwiping:= False;
+        FSwipe:= 0;
         FLongPress:= False;
         FDownPoint:= Classes.Point(X, Y);
         FDownOffset:= FOffset;
@@ -842,13 +882,25 @@ var
 begin
   if not FPressed then Exit;
 
+  if FSwiping then
+  begin
+    FSwipe:= X - FDownPoint.X;
+    // There is no panel at this side
+    if not CanSwipe then FSwipe:= FSwipe div 6;
+    FMoving:= True;
+    Invalidate;
+    FMoving:= False;
+    Exit;
+  end;
+
   if not FScrolling then
   begin
     if (Abs(Y - FDownPoint.Y) > MobilePx(8)) or (Abs(X - FDownPoint.X) > MobilePx(16)) then
     begin
       // The finger moved too far, it is not a tap anymore
       tmLongPress.Enabled:= False;
-      FScrolling:= True;
+      FSwiping:= Abs(X - FDownPoint.X) > Abs(Y - FDownPoint.Y) * 3 div 2;
+      FScrolling:= not FSwiping;
       FPressedRow:= -1;
       Invalidate;
     end;
@@ -869,8 +921,15 @@ begin
   end;
 end;
 
+function TTouchList.CanSwipe: Boolean;
+begin
+  // The right panel comes from the right side
+  Result:= (FSwipe < 0) = (frmMain.SelectedPanel = fpLeft);
+end;
+
 procedure TTouchList.MouseUp(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
 var
+  ASwiped: Boolean;
   ARow: Integer;
 begin
   if Button <> mbLeft then Exit;
@@ -882,6 +941,17 @@ begin
   FPressed:= False;
   ARow:= FPressedRow;
   FPressedRow:= -1;
+
+  if FSwiping then
+  begin
+    FSwiping:= False;
+    ASwiped:= CanSwipe and (Abs(FSwipe) > MobilePx(60));
+    FSwipe:= 0;
+    Invalidate;
+    if ASwiped then frmMain.Commands.cm_FocusSwap([]);
+    Exit;
+  end;
+
   Invalidate;
 
   if FScrolling then
@@ -1151,7 +1221,15 @@ begin
 
     V.SetNameFont(Canvas.Font);
     Canvas.Font.Color:= ATextColor;
-    Canvas.TextOut(V.FIconColumn, ARect.Top + V.FMargin div 4, Name);
+    S:= Name;
+    AWidth:= ARect.Right - V.FIconColumn - V.FMargin;
+    if Canvas.TextWidth(S) > AWidth then
+    begin
+      while (Length(S) > 1) and (Canvas.TextWidth(S + '…') > AWidth) do
+        UTF8Delete(S, UTF8Length(S), 1);
+      S:= S + '…';
+    end;
+    Canvas.TextOut(V.FIconColumn, ARect.Top + V.FMargin div 4, S);
 
     V.SetDetailFont(Canvas.Font);
     Canvas.Font.Color:= ATextColor;
@@ -1235,7 +1313,13 @@ begin
   else
     FLoadStart:= 0;
   DrawContent;
-  inherited Canvas.Draw(0, 0, FBuffer);
+  if FSwipe <> 0 then
+  begin
+    inherited Canvas.Brush.Style:= bsSolid;
+    inherited Canvas.Brush.Color:= BlendColor(FFileView.DimColor(gColors.FilePanel^.BackColor), gColors.FilePanel^.ForeColor, 10);
+    inherited Canvas.FillRect(ClientRect);
+  end;
+  inherited Canvas.Draw(FSwipe, 0, FBuffer);
 end;
 
 procedure TTouchList.DrawContent;
@@ -1390,6 +1474,81 @@ begin
   Result:= (APath = AHome) or (APath = AHome + 'android_storage' + PathDelim);
 end;
 
+function TTouchFileView.AddPlace(const AName, APath: String; AKind: TPlaceKind; AIcon: TBitmap): Integer;
+begin
+  Result:= Length(FPlaces);
+  SetLength(FPlaces, Result + 1);
+  FPlaces[Result].Name:= AName;
+  FPlaces[Result].Path:= APath;
+  FPlaces[Result].Kind:= AKind;
+  FPlaces[Result].Index:= -1;
+  FPlaces[Result].Icon:= AIcon;
+  FPlaces[Result].Emblem:= EmptyStr;
+  FPlaces[Result].Space:= EmptyStr;
+end;
+
+procedure TTouchFileView.LoadBookmarks;
+var
+  I: Integer;
+  AIcon: TBitmap;
+begin
+  // Submenus and separators, which can be made on a desktop, are left alone
+  for I:= 0 to gDirectoryHotlist.Count - 1 do
+    with gDirectoryHotlist.HotDir[I] do
+      if (Dispatcher = hd_CHANGEPATH) and (Length(HotDirPath) > 0) then
+      begin
+        if Length(Icon) = 0 then
+          AIcon:= PixMapManager.GetFolderIcon(gIconsSize, DimColor(gColors.FilePanel^.BackColor))
+        else
+          AIcon:= MobileNamedIcon(Icon, gIconsSize);
+        FPlaces[AddPlace(HotDirName, HotDirPath, pkBookmark, AIcon)].Index:= I;
+      end;
+  if Length(FPlaces) = 0 then AddPlace(rsMobileBookmarkNone, EmptyStr, pkInfo, nil);
+end;
+
+procedure TTouchFileView.LoadTrash;
+var
+  AFile: TFile;
+  AIcon: TBitmap;
+  I, J: Integer;
+  AMounts: TStringList;
+  AName, AFilter: String;
+begin
+  AMounts:= MobileTrashMounts;
+  try
+    FTrash:= ListTrash(AMounts);
+  finally
+    AMounts.Free;
+  end;
+  AFilter:= UTF8LowerCase(FFilter);
+  for I:= 0 to High(FTrash) do
+  begin
+    AName:= ExtractFileName(FTrash[I].Original);
+    if Length(AName) = 0 then AName:= ExtractFileName(FTrash[I].Data);
+    if (Length(AFilter) > 0) and (Pos(AFilter, UTF8LowerCase(AName)) = 0) then Continue;
+    AIcon:= nil;
+    try
+      AFile:= TFileSystemFileSource.CreateFileFromFile(FTrash[I].Data);
+      try
+        AIcon:= PixMapManager.GetBitmap(PixMapManager.GetIconByFile(AFile, True, True, sim_all_and_exe));
+      finally
+        AFile.Free;
+      end;
+    except
+      // Deleted meanwhile
+      on EFileNotFound do Continue;
+    end;
+    J:= AddPlace(AName, ExtractFileDir(FTrash[I].Original), pkTrashed, AIcon);
+    FPlaces[J].Index:= I;
+    FPlaces[J].Space:= Copy(FTrash[I].Deleted, 1, 16);
+  end;
+  if Length(FPlaces) = 0 then
+  begin
+    if Length(FFilter) > 0 then AName:= rsMobileFindNothing else AName:= rsMobileTrashNone;
+    AddPlace(AName, EmptyStr, pkInfo, nil);
+  end;
+end;
+
 procedure TTouchFileView.LoadPlaces;
 var
   AHome: String;
@@ -1413,17 +1572,8 @@ var
   var
     I: Integer;
   begin
-    I:= Length(FPlaces);
-    SetLength(FPlaces, I + 1);
-    FPlaces[I].Name:= AName;
-    FPlaces[I].Path:= APath;
-    FPlaces[I].Kind:= AKind;
-    FPlaces[I].Icon:= AIcon;
-    FPlaces[I].Emblem:= EmptyStr;
-    if ASpace then
-      FPlaces[I].Space:= GetSpace(APath)
-    else
-      FPlaces[I].Space:= EmptyStr;
+    I:= AddPlace(AName, APath, AKind, AIcon);
+    if ASpace then FPlaces[I].Space:= GetSpace(APath);
   end;
 
   function BigIcon(const AName: String): TBitmap;
@@ -1452,6 +1602,11 @@ var
   ADrive: PDrive;
 begin
   ClearPlaces;
+
+  case FPage of
+    ppBookmarks: begin LoadBookmarks; Exit; end;
+    ppTrash: begin LoadTrash; Exit; end;
+  end;
 
   ABackColor:= DimColor(gColors.FilePanel^.BackColor);
   AHome:= IncludeTrailingPathDelimiter(GetHomeDir);
@@ -1497,7 +1652,6 @@ begin
     Add(rsMobilePlaceNetwork, EmptyStr, pkNetwork,
         BigIcon('mobile-server'), False);
 
-  // The bookmarks are in a menu, they are edited in the bar between the panels
   Add(rsMobileBookmarks, EmptyStr, pkBookmarks,
       BigIcon('mobile-bookmarks'), False);
 
@@ -1510,12 +1664,32 @@ procedure TTouchFileView.ReloadPlaces;
 begin
   if not FPlacesMode then Exit;
   LoadPlaces;
-  FList.Invalidate;
+  FHeader.Invalidate;
+  FList.UpdateScroll;
 end;
 
 procedure TTouchFileView.ShowPlaces;
 begin
-  if FPlacesMode or IsLoadingFileList then Exit;
+  ShowPage(ppPlaces);
+end;
+
+function TTouchFileView.FindInPage: Boolean;
+var
+  AName: String;
+begin
+  Result:= FPlacesMode and (FPage = ppTrash);
+  if not Result then Exit;
+  AName:= FFilter;
+  if not ShowInputQuery(rsMobileFindTitle, rsMobileTrashFind, AName) then Exit;
+  FFilter:= Trim(AName);
+  ReloadPlaces;
+end;
+
+procedure TTouchFileView.ShowPage(APage: TPlacePage);
+begin
+  if IsLoadingFileList or (FPlacesMode and (FPage = APage)) then Exit;
+  FPage:= APage;
+  FFilter:= EmptyStr;
 
   // File commands should not find anything to work with
   MarkFiles(False);
@@ -1530,6 +1704,7 @@ begin
   FList.Offset:= 0;
   FUpdatingActiveFile:= False;
   FList.Invalidate;
+  MobileStateChanged;
 end;
 
 procedure TTouchFileView.HidePlaces;
@@ -1566,48 +1741,70 @@ procedure TTouchFileView.LongPressPlace(AIndex: Integer);
 var
   P: TPoint;
 begin
-  if (AIndex > High(FPlaces)) or (FPlaces[AIndex].Kind <> pkTrash) then Exit;
+  if AIndex > High(FPlaces) then Exit;
   P:= FList.ClientToScreen(Classes.Point(FIconColumn, FList.GetRowRect(AIndex).Bottom));
-  MobileShowTrashMenu(P.X, P.Y);
+  with FPlaces[AIndex] do
+    case Kind of
+      pkTrash: MobileShowTrashMenu(P.X, P.Y);
+      pkBookmark: if MobileBookmarkItemMenu(Index, P.X, P.Y) then ReloadPlaces;
+      pkTrashed: if MobileTrashItemMenu(FTrash[Index], P.X, P.Y) then ReloadPlaces;
+    end;
+end;
+
+procedure TTouchFileView.OpenServer(const AName, APath: String);
+var
+  ASource: IFileSource;
+begin
+  HidePlaces;
+  ASource:= FileSourceManager.Find(TWfxPluginFileSource, 'wfx://' + AName);
+  if ASource = nil then
+    ASource:= TWfxPluginFileSource.CreateByRootName(AName);
+  if Assigned(ASource) then
+  begin
+    if FileSource.Equals(ASource) then
+      CurrentPath:= APath
+    else
+      AddFileSource(ASource, APath);
+  end;
+end;
+
+function TTouchFileView.RestoreSaved: Boolean;
+begin
+  if IsLoadingFileList then Exit(False);
+  Result:= True;
+  if Length(FSavedServer) > 0 then OpenServer(FSavedServer, FSavedPath);
+  if FSavedPage > 0 then ShowPage(TPlacePage(FSavedPage - 1));
+  FSavedServer:= EmptyStr;
+  FSavedPage:= 0;
 end;
 
 procedure TTouchFileView.OpenPlace(AIndex: Integer);
-var
-  P: TPoint;
-  ASource: IFileSource;
 begin
   if (AIndex < 0) or (AIndex > High(FPlaces)) then Exit;
 
   case FPlaces[AIndex].Kind of
     pkBookmarks:
-      begin
-        P:= FList.ClientToScreen(Classes.Point(FIconColumn, FList.GetRowRect(AIndex).Bottom));
-        MobileShowBookmarkMenu(P.X, P.Y, False);
-      end;
+      ShowPage(ppBookmarks);
     pkTrash:
-      MobileShowTrash;
+      ShowPage(ppTrash);
+    pkTrashed:
+      MobileShowToast(rsMobileTrashHold);
     pkFolder:
       OpenFolder(FPlaces[AIndex].Path);
+    pkBookmark:
+      OpenFolder(mbExpandFileName(FPlaces[AIndex].Path));
     pkNetwork:
-      begin
-        HidePlaces;
-        ASource:= FileSourceManager.Find(TWfxPluginFileSource, 'wfx://' + FTP_PLUGIN);
-        if ASource = nil then
-          ASource:= TWfxPluginFileSource.CreateByRootName(FTP_PLUGIN);
-        if Assigned(ASource) then
-        begin
-          if FileSource.Equals(ASource) then
-            CurrentPath:= ASource.GetRootDir
-          else
-            AddFileSource(ASource, ASource.GetRootDir);
-        end;
-      end;
+      OpenServer(FTP_PLUGIN, PathDelim);
   end;
 end;
 
 procedure TTouchFileView.ChangePathToParent(AllowChangingFileSource: Boolean);
 begin
-  if FPlacesMode then Exit;
+  if FPlacesMode then
+  begin
+    if FPage <> ppPlaces then ShowPlaces else HidePlaces;
+    Exit;
+  end;
 
   // There is a list of places above the root directory
   if TFileSystemFileSource.ClassNameIs(FileSource.ClassName) and
@@ -1882,69 +2079,9 @@ begin
     // Text files are opened by the editor of Double Commander
     frmMain.Commands.cm_Edit([]);
   end
-  else if AFile.FSFile.IsDirectory or AFile.FSFile.IsLinkToDirectory or
-          (AFile.FSFile.Name = '..') or
-          // Items of the list of servers are not files, they are just opened
-          (FileSource.IsPathAtRoot(CurrentPath) and
-           (FileSource.IsClass(TWfxPluginFileSource) or FileSource.IsClass(TVfsFileSource))) then
-  begin
+  else
+    // Other applications are in the menu of a long press
     ChooseFile(AFile);
-  end
-  else begin
-    // Ask how to open the file
-    ShowOpenMenu(AIndex);
-  end;
-end;
-
-procedure TTouchFileView.ShowOpenMenu(AIndex: PtrInt);
-
-  procedure AddItem(const ACaption: String; ATag: Integer);
-  var
-    AItem: TMenuItem;
-  begin
-    AItem:= TMenuItem.Create(FOpenMenu);
-    AItem.Caption:= ACaption;
-    AItem.Tag:= ATag;
-    AItem.OnClick:= @OpenMenuClick;
-    FOpenMenu.Items.Add(AItem);
-  end;
-
-var
-  P: TPoint;
-begin
-  if not Assigned(FOpenMenu) then
-  begin
-    FOpenMenu:= TPopupMenu.Create(Self);
-    AddItem(rsMobileOpen, 1);
-    AddItem(rsMobileOpenWith, 2);
-    AddItem(rsMobileOpenView, 3);
-    AddItem(rsMobileOpenEdit, 4);
-  end;
-  FOpenIndex:= AIndex;
-  with GetFileRect(AIndex) do
-    P:= FList.ClientToScreen(Classes.Point(FIconColumn, Bottom - FRowHeight div 3));
-  MobileHookPopupMenus;
-  FOpenMenu.PopUp(P.X, P.Y);
-end;
-
-procedure TTouchFileView.OpenMenuClick(Sender: TObject);
-var
-  AFiles: TStringList;
-begin
-  if not IsFileIndexInRange(FOpenIndex) then Exit;
-  SetActiveFile(FOpenIndex, False);
-  case TMenuItem(Sender).Tag of
-    1: ChooseFile(FFiles[FOpenIndex]);
-    2:
-      begin
-        AFiles:= TStringList.Create;
-        AFiles.Add(FFiles[FOpenIndex].FSFile.FullPath);
-        // The window stays open, it frees the list when it is closed
-        ShowOpenWithDialog(frmMain, AFiles);
-      end;
-    3: frmMain.Commands.cm_View([]);
-    4: frmMain.Commands.cm_Edit([]);
-  end;
 end;
 
 {en
@@ -2039,13 +2176,15 @@ begin
   if FPlacesMode then
   begin
     case AZone of
-      // Back to the folder, the house stays here
+      // Back to the folder or to the places
       hzParent:
-        HidePlaces;
+        ChangePathToParent(True);
+      hzHome:
+        ShowPlaces;
       hzRefresh:
         begin
-          LoadPlaces;
-          FList.Invalidate;
+          FFilter:= EmptyStr;
+          ReloadPlaces;
         end;
     end;
     Exit;
@@ -2087,6 +2226,7 @@ begin
 
   UpdateFreeSpace;
   FHeader.Invalidate;
+  MobileStateChanged;
 end;
 
 procedure TTouchFileView.FileSourceFileListLoaded;
@@ -2399,6 +2539,9 @@ procedure TTouchFileView.LoadConfiguration(AConfig: TXmlConfig; ANode: TXmlNode)
 begin
   inherited LoadConfiguration(AConfig, ANode);
   FGridMode:= AConfig.GetAttr(ANode, 'Grid', False);
+  FSavedPage:= EnsureRange(AConfig.GetAttr(ANode, 'Page', 0), 0, Ord(High(TPlacePage)) + 1);
+  FSavedServer:= AConfig.GetAttr(ANode, 'Server', EmptyStr);
+  FSavedPath:= AConfig.GetAttr(ANode, 'ServerPath', String(PathDelim));
   UpdateMetrics;
 end;
 
@@ -2408,6 +2551,21 @@ begin
 
   AConfig.SetAttr(ANode, 'Type', 'touch');
   AConfig.SetAttr(ANode, 'Grid', FGridMode);
+  if FPlacesMode then
+    AConfig.SetAttr(ANode, 'Page', Ord(FPage) + 1)
+  else if FSavedPage > 0 then
+    AConfig.SetAttr(ANode, 'Page', FSavedPage);
+  // Sources of plugins are not in the history
+  if FileSource.IsClass(TWfxPluginFileSource) then
+  begin
+    AConfig.SetAttr(ANode, 'Server', StringReplace(FileSource.CurrentAddress, 'wfx://', '', []));
+    AConfig.SetAttr(ANode, 'ServerPath', CurrentPath);
+  end
+  else if Length(FSavedServer) > 0 then
+  begin
+    AConfig.SetAttr(ANode, 'Server', FSavedServer);
+    AConfig.SetAttr(ANode, 'ServerPath', FSavedPath);
+  end;
 end;
 
 procedure TTouchFileView.UpdateColor;

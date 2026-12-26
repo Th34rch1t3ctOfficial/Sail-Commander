@@ -921,6 +921,7 @@ type
     function  IsCommandLineVisible: Boolean;
     procedure ShowCommandLine(AFocus: Boolean);
     procedure ConfigSaveSettings(bForce: Boolean);
+    procedure SaveTabs;
     procedure ShowDrivesList(APanel: TFilePanelSelect);
     procedure ExecuteCommandLine(bRunInTerm: Boolean);
     procedure UpdatePrompt;
@@ -3980,6 +3981,15 @@ begin
     bMove:= (params.consultResult = fscrSuccess);
 
     if NOT bMove then begin
+      // Files of an archive, only copying is possible
+      if gMobileMode and (fsoCopyOut in SourceFileSource.GetOperationsTypes) and
+         (fspDirectAccess in TargetFileSource.Properties) then
+      begin
+        if msgYesNo(rsMobileMoveAsCopy) then
+          Result:= CopyFiles(SourceFileSource, TargetFileSource, SourceFiles,
+                             TargetPath, bShowDialog, QueueIdentifier);
+        Exit;
+      end;
       if params.consultResult = fscrNotImplemented then
         msgWarning(rsMsgNotImplemented)
       else if params.consultResult = fscrNotSupported then
@@ -6404,7 +6414,11 @@ procedure TfrmMain.SetPanelSelected(AValue: TFilePanelSelect);
 begin
   if PanelSelected = AValue then Exit;
   PanelSelected := AValue;
-  if gMobileMode then MobileUpdatePanels;
+  if gMobileMode then
+  begin
+    MobileUpdatePanels;
+    MobileStateChanged;
+  end;
   UpdateTreeViewPath;
   UpdateMainTitleBar;
   UpdatePrompt;
@@ -6452,6 +6466,8 @@ begin
   try
     LoadTabsXml(AConfig, 'Tabs/OpenedTabs/Left', nbLeft);
     LoadTabsXml(AConfig, 'Tabs/OpenedTabs/Right', nbRight);
+    if gMobileMode then
+      gActiveRight:= AConfig.GetValue(AConfig.RootNode, 'Tabs/ActiveRight', gActiveRight);
   finally
     if (AConfig <> gConfig) then AConfig.Free;
   end;
@@ -6683,9 +6699,28 @@ begin
   LogSplitter.Top:= seLogWindow.Top - LogSplitter.Height;
 end;
 
-procedure TfrmMain.ConfigSaveSettings(bForce: Boolean);
+procedure TfrmMain.SaveTabs;
 var
   AConfig: TXmlConfig;
+begin
+  try
+    AConfig:= TXmlConfig.Create(gpCfgDir + 'tabs.xml');
+    try
+      SaveTabsXml(AConfig, 'Tabs/OpenedTabs/', nbLeft, gSaveDirHistory);
+      SaveTabsXml(AConfig, 'Tabs/OpenedTabs/', nbRight, gSaveDirHistory);
+      if gMobileMode then
+        AConfig.SetValue(AConfig.RootNode, 'Tabs/ActiveRight', SelectedPanel = fpRight);
+      AConfig.Save;
+    finally
+      AConfig.Free;
+    end;
+  except
+    on E: Exception do
+      DebugLn('Cannot save tabs: ', E.Message);
+  end;
+end;
+
+procedure TfrmMain.ConfigSaveSettings(bForce: Boolean);
 begin
   try
     DebugLn('Saving configuration');
@@ -6696,14 +6731,7 @@ begin
     (* Save all tabs *)
     if gSaveFolderTabs or bForce then
     begin
-      AConfig:= TXmlConfig.Create(gpCfgDir + 'tabs.xml');
-      try
-        SaveTabsXml(AConfig, 'Tabs/OpenedTabs/', nbLeft, gSaveDirHistory);
-        SaveTabsXml(AConfig, 'Tabs/OpenedTabs/', nbRight, gSaveDirHistory);
-        AConfig.Save;
-      finally
-        AConfig.Free;
-      end;
+      SaveTabs;
       gConfig.DeleteNode(gConfig.RootNode, 'Tabs/OpenedTabs');
     end;
 

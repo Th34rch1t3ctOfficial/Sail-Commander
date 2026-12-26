@@ -279,6 +279,13 @@ resourcestring
   rsMobileMarkInvert = 'Invert selection';
   rsMobileEditCopy = 'Copy';
   rsMobileCopied = 'Copied';
+  rsMobileTrashHold = 'Hold an item to restore or delete it';
+  rsMobileTrashDeleteFailed = '"%s" could not be deleted.';
+  rsMobileTrashRestoreTo = 'Choose where to restore it';
+  rsMobileNotHere = 'This does not work here';
+  rsMobileTrashFind = 'Name in the trash:';
+  rsMobileTextCopied = 'The text is copied';
+  rsMobileMoveAsCopy = 'Files can not be moved from here, only copied. Copy them?';
   rsMobileEditCut = 'Cut';
   rsMobileEditPaste = 'Paste';
   rsMobileEditSelectAll = 'Select all';
@@ -308,10 +315,6 @@ resourcestring
   rsMobileFindProgress = 'Searching... found: %d';
   rsMobileFindNotHere = 'Searching is not possible here.';
   rsMobileFindNothing = 'No files found.';
-  rsMobileOpen = 'Open';
-  rsMobileOpenWith = 'Open with...';
-  rsMobileOpenView = 'View';
-  rsMobileOpenEdit = 'Edit';
   rsMobileSettingsFontSize = 'Font size';
   rsMobileSettingsLogHint = 'Writes the operations to a file';
   rsMobileSettingsIgnoreEdit = 'One name or mask on a line';

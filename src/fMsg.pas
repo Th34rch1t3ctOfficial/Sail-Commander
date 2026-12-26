@@ -29,6 +29,11 @@ type
                              Shift: TShiftState; X, Y: Integer);
   end;
 
+var
+  {en
+     Shows a short notice that the text is in the clipboard
+  }
+  OnCopied: procedure(const AText: String) = nil;
 
 implementation
 
@@ -119,12 +124,13 @@ end;
 
 procedure TfrmMsg.ButtonCopyClick(Sender: TObject);
 begin
-  // The message stays open
   if Length(CopyText) > 0 then
     Clipboard.AsText:= CopyText
   else
     Clipboard.AsText:= lblMsg.Caption;
-  TButton(Sender).Caption:= rsMobileCopied;
+  // The message is closed, a short notice tells that it is copied
+  if Assigned(OnCopied) then OnCopied(rsMobileTextCopied);
+  Close;
 end;
 
 procedure TfrmMsg.ButtonOtherClick(Sender: TObject);

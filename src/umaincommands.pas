@@ -1530,10 +1530,10 @@ begin
       if fsParams.consultResult <> fscrSuccess then
         Exit;
 
-      ShowPackDlg(frmMain,
-                  fsParams,
-                  PathDelim { Copy to root of archive } {NotActiveFrame.FileSource.GetRootString}
-                 );
+      if ShowPackDlg(frmMain,
+                     fsParams,
+                     PathDelim { Copy to root of archive } {NotActiveFrame.FileSource.GetRootString}
+                    ) and gMobileMode then ActiveFrame.MarkFiles(False);
     finally
       FreeAndNil(fsParams.files);
     end;
@@ -2574,7 +2574,8 @@ begin
     end;
 
     ActiveFile := ActiveFrame.CloneActiveFile;
-    if Assigned(ActiveFile) and ActiveFile.IsNameValid then
+    // The name is typed on a phone, there would be nothing to delete first
+    if not gMobileMode and Assigned(ActiveFile) and ActiveFile.IsNameValid then
     begin
       if ActiveFile.IsDirectory or ActiveFile.IsLinkToDirectory then
         sPath := ActiveFile.Name
@@ -2992,12 +2993,12 @@ end;
 
 procedure TMainCommands.cm_HelpIndex(const Params: array of string);
 begin
-  ShowHelpOrErrorForKeyword('', '/index.html');
+  ShowHelpForKeywordWithAnchor('/index.html');
 end;
 
 procedure TMainCommands.cm_Keyboard(const Params: array of string);
 begin
-  ShowHelpOrErrorForKeyword('', '/shortcuts.html');
+  ShowHelpForKeywordWithAnchor('/shortcuts.html');
 end;
 
 procedure TMainCommands.cm_VisitHomePage(const Params: array of string);

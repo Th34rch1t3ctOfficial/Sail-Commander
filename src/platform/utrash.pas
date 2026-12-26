@@ -57,15 +57,18 @@ function RestoreTrashedItems(const AItems: TTrashedItems): Integer;
    Size of files in the trash of the home directory and of the given mount points
 }
 function GetTrashSize(AMounts: TStrings): Int64;
-procedure EmptyTrash(AMounts: TStrings);
+{en
+   Returns an empty string or the reason why something was not deleted
+}
+function EmptyTrash(AMounts: TStrings): String;
 {en
    Everything what is in the trash, the last deleted items are the first
 }
 function ListTrash(AMounts: TStrings): TTrashedItems;
 {en
-   Deletes an item of the trash for good
+   Deletes an item of the trash for good, AError is the reason when it fails
 }
-function DeleteTrashedItem(const AItem: TTrashedItem): Boolean;
+function DeleteTrashedItem(const AItem: TTrashedItem; out AError: String): Boolean;
 {$ENDIF}
 
 var
@@ -84,7 +87,7 @@ uses
     {$ELSEIF DEFINED(HAIKU)}
     , DCHaiku, DCConvertEncoding
     {$ELSE}
-    , uFileProcs, uClipboard, uXdg
+    , uFileProcs, uClipboard, uXdg, DCBasicTypes, DCDateTimeUtils
     {$ENDIF}
   {$ENDIF}
   ;
@@ -155,6 +158,15 @@ begin
   end;
 end;
 
+var
+  // The first reason why something was not deleted
+  TrashError: cint = 0;
+
+procedure KeepError;
+begin
+  if TrashError = 0 then TrashError:= fpGetErrno;
+end;
+
 {en
    Goes through a directory, links are not followed
 }
@@ -164,6 +176,9 @@ var
   ASearch: TSearchRec;
 begin
   Result:= 0;
+  // A folder can be protected against deleting of its files
+  if ADelete and (fpLStat(APath, AStat) >= 0) and (AStat.st_mode and S_IRWXU <> S_IRWXU) then
+    fpChmod(APath, (AStat.st_mode and &7777) or S_IRWXU);
   if FindFirst(APath + PathDelim + '*', faAnyFile or faHidden or faSysFile or faSymLink, ASearch) = 0 then
   try
     repeat
@@ -172,11 +187,11 @@ begin
       if fpS_ISDIR(AStat.st_mode) then
       begin
         Result:= Result + WalkTrash(APath + PathDelim + ASearch.Name, ADelete);
-        if ADelete then fpRmDir(APath + PathDelim + ASearch.Name);
+        if ADelete and (fpRmDir(APath + PathDelim + ASearch.Name) < 0) then KeepError;
       end
       else begin
         Result:= Result + AStat.st_size;
-        if ADelete then fpUnlink(APath + PathDelim + ASearch.Name);
+        if ADelete and (fpUnlink(APath + PathDelim + ASearch.Name) < 0) then KeepError;
       end;
     until FindNext(ASearch) <> 0;
   finally
@@ -215,9 +230,12 @@ begin
   Result:= WalkAllTrash(AMounts, False);
 end;
 
-procedure EmptyTrash(AMounts: TStrings);
+function EmptyTrash(AMounts: TStrings): String;
 begin
+  TrashError:= 0;
   WalkAllTrash(AMounts, True);
+  Result:= EmptyStr;
+  if TrashError <> 0 then Result:= SysErrorMessage(TrashError);
 end;
 
 function ListTrash(AMounts: TStrings): TTrashedItems;
@@ -291,12 +309,18 @@ begin
   Result:= AItems;
 end;
 
-function DeleteTrashedItem(const AItem: TTrashedItem): Boolean;
+function DeleteTrashedItem(const AItem: TTrashedItem; out AError: String): Boolean;
 var
   AStat: Stat;
 begin
+  TrashError:= 0;
+  AError:= EmptyStr;
   Result:= fpLStat(UTF8ToSys(AItem.Data), AStat) >= 0;
-  if not Result then Exit;
+  if not Result then
+  begin
+    AError:= SysErrorMessage(fpGetErrno);
+    Exit;
+  end;
   if fpS_ISDIR(AStat.st_mode) then
   begin
     WalkTrash(AItem.Data, True);
@@ -304,7 +328,12 @@ begin
   end
   else
     Result:= fpUnlink(UTF8ToSys(AItem.Data)) >= 0;
-  if Result then mbDeleteFile(AItem.Info);
+  if Result then
+    mbDeleteFile(AItem.Info)
+  else begin
+    KeepError;
+    AError:= SysErrorMessage(TrashError);
+  end;
 end;
 {$ENDIF}
 
@@ -447,6 +476,9 @@ var
       FileWrite(hFile, PChar(sTemp)[0], Length(sTemp));
       sTemp:= 'Path=' + URIEncode(FileName) + LineEnding;
       FileWrite(hFile, PChar(sTemp)[0], Length(sTemp));
+      // The function Now does not know the time zone when its database is only
+      // in the slim format, but the system does
+      dtNow:= UnixFileTimeToDateTime(TUnixFileTime(fpTime));
       sTemp:= 'DeletionDate=' + FormatDateTime('YYYY-MM-DD', dtNow);
       sTemp:= sTemp + 'T' + FormatDateTime('hh:nn:ss', dtNow) + LineEnding;
       FileWrite(hFile, PChar(sTemp)[0], Length(sTemp));
