@@ -51,6 +51,8 @@ for PLUGIN in wcx/base64/base64.wcx wcx/cpio/cpio.wcx wcx/deb/deb.wcx \
     fi
   fi
 done
+echo "Plugins:" $(cd "$DC_INSTALL_DIR/plugins" && find . -name '*.w?x')
+echo "Pages of the help:" $(find "$DC_INSTALL_DIR/doc" -name '*.html' | wc -l)
 
 # The launcher is directly the program, the home screen would not recognize
 # its window if it was started by a script (see src/platform/usailfishstart.pas)
