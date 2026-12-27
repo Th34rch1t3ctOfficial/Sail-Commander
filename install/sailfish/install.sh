@@ -37,6 +37,8 @@ touch "$DC_INSTALL_DIR/pixmaps/dctheme/icon-theme.cache"
 
 install -d "$DC_INSTALL_DIR/doc"
 install -m 644 doc/*.txt "$DC_INSTALL_DIR/doc/"
+# Pages of the help
+cp -r doc/en doc/mobile "$DC_INSTALL_DIR/doc/"
 
 # Plugins which have been built
 for PLUGIN in wcx/base64/base64.wcx wcx/cpio/cpio.wcx wcx/deb/deb.wcx \

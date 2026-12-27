@@ -12366,6 +12366,31 @@ msgctxt "ulng.rsmobileplaceshares"
 msgid "Shared folders"
 msgstr "Sdílené složky"
 
+#: ulng.rsmobilehelpoffline
+msgctxt "ulng.rsmobilehelpoffline"
+msgid "The help could not be downloaded, check the internet connection"
+msgstr "Nápovědu se nepodařilo stáhnout, zkontroluj připojení k internetu"
+
+#: ulng.rsmobilehelploading
+msgctxt "ulng.rsmobilehelploading"
+msgid "Downloading…"
+msgstr "Stahuji…"
+
+#: ulng.rsmobilehelpupdated
+msgctxt "ulng.rsmobilehelpupdated"
+msgid "The help is up to date"
+msgstr "Nápověda je aktuální"
+
+#: ulng.rsmobilehelplinkcopied
+msgctxt "ulng.rsmobilehelplinkcopied"
+msgid "The link leads out of the help, its address was copied"
+msgstr "Odkaz vede mimo nápovědu, jeho adresa je zkopírovaná"
+
+#: ulng.rsmobilehelpsearch
+msgctxt "ulng.rsmobilehelpsearch"
+msgid "Find text"
+msgstr "Hledat text"
+
 #: ulng.rsmobilecopied
 msgctxt "ulng.rsmobilecopied"
 msgid "Copied"

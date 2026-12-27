@@ -277,6 +277,11 @@ resourcestring
   rsMobileMarkInvert = 'Invert selection';
   rsMobileEditCopy = 'Copy';
   rsMobileCopied = 'Copied';
+  rsMobileHelpOffline = 'The help could not be downloaded, check the internet connection';
+  rsMobileHelpLoading = 'Downloading…';
+  rsMobileHelpUpdated = 'The help is up to date';
+  rsMobileHelpLinkCopied = 'The link leads out of the help, its address was copied';
+  rsMobileHelpSearch = 'Find text';
   rsMobileMenuTheme = 'Change theme';
   rsMobilePlaceShares = 'Shared folders';
   rsMobileCanNotRead = '%s can not open this file. Sailfish OS lets the application see only some folders and this file is somewhere else. No Android application for this type of files was found.';

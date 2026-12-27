@@ -673,6 +673,57 @@ begin
 end;
 
 {en
+   Shows the own list of applications of Android. It is shown when the launcher
+   of the system gets only a file and its type, but no application.
+}
+function AskAndroid(const AFileName, AType: String): Boolean;
+const
+  LAUNCHER = 'apkd-launcher';
+var
+  S: String;
+  ACount: Integer;
+  AStart: QWord;
+  AProcess: TProcess;
+  AOutput: String = '';
+begin
+  Result:= False;
+  if not ExecutableInSystemPath(LAUNCHER) then Exit;
+  AProcess:= TProcess.Create(nil);
+  try
+    AProcess.Executable:= LAUNCHER;
+    AProcess.Parameters.Add('--data');
+    AProcess.Parameters.Add(FilenameToURI(AFileName));
+    AProcess.Parameters.Add('--mime');
+    AProcess.Parameters.Add(AType);
+    AProcess.Options:= [poUsePipes, poStderrToOutPut, poNoConsole];
+    try
+      AProcess.Execute;
+      AStart:= GetTickCount64;
+      // It can wait for a window of Android, which is started at first
+      repeat
+        Sleep(20);
+        ACount:= AProcess.Output.NumBytesAvailable;
+        if ACount > 0 then
+        begin
+          SetLength(S, ACount);
+          SetLength(S, AProcess.Output.Read(S[1], ACount));
+          AOutput+= S;
+        end;
+      until ((ACount = 0) and not AProcess.Running) or (GetTickCount64 - AStart > 1500);
+      Result:= AProcess.Running or (AProcess.ExitCode = 0);
+    except
+      on E: Exception do AOutput:= E.Message;
+    end;
+    // Older systems need to know the application
+    if Pos('usage:', LowerCase(AOutput)) > 0 then Result:= False;
+    WriteLog('list of Android: ' + BoolToStr(Result, 'yes', 'no') + ' ' +
+             StringReplace(Trim(AOutput), LineEnding, ' ', [rfReplaceAll]));
+  finally
+    AProcess.Free;
+  end;
+end;
+
+{en
    Opens the file with an Android application, @false when there is none
 }
 function OpenAndroid(const AFileName, AType: String): Boolean;
@@ -699,7 +750,8 @@ begin
         Inc(I);
       end;
     end;
-    if AList.Count = 0 then Exit(AskSystem(AFileName, AType));
+    if AList.Count = 0 then
+      Exit(AskAndroid(AFileName, AType) or AskSystem(AFileName, AType));
     I:= 0;
     if AList.Count > 1 then
     begin

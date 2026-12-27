@@ -53,6 +53,7 @@ procedure MobileCloseMenu;
    Shows a short text over the window for a while, nothing waits for it
 }
 procedure MobileShowToast(const AText: String);
+procedure MobileShowToastOn(AHost: TCustomForm; const AText: String);
 {en
    Creates a shade over the window, it is freed with the owner.
 }
@@ -1029,6 +1030,7 @@ type
   private
     FTimer: TTimer;
     FText: String;
+    FLines: Boolean;
     procedure TimerTick(Sender: TObject);
   protected
     procedure Paint; override;
@@ -1062,12 +1064,14 @@ begin
   AStyle:= Canvas.TextStyle;
   AStyle.Alignment:= taCenter;
   AStyle.Layout:= tlCenter;
-  AStyle.EndEllipsis:= True;
+  AStyle.EndEllipsis:= not FLines;
+  AStyle.SingleLine:= not FLines;
+  AStyle.Wordbreak:= FLines;
   Canvas.Brush.Style:= bsClear;
   Canvas.TextRect(ClientRect, 0, 0, FText, AStyle);
 end;
 
-procedure MobileShowToast(const AText: String);
+procedure MobileShowToastOn(AHost: TCustomForm; const AText: String);
 var
   W, H: Integer;
 begin
@@ -1075,22 +1079,34 @@ begin
   begin
     Toast:= TMobileToast.Create(frmMain);
     Toast.Visible:= False;
-    Toast.Parent:= frmMain;
     Toast.FTimer:= TTimer.Create(Toast);
     Toast.FTimer.Enabled:= False;
     Toast.FTimer.Interval:= 2000;
     Toast.FTimer.OnTimer:= @Toast.TimerTick;
   end;
+  Toast.Parent:= AHost;
   Toast.FText:= AText;
   Toast.Canvas.Font.Assign(Toast.Font);
   H:= MobilePx(44);
-  W:= Min(Toast.Canvas.TextWidth(AText) + H, frmMain.ClientWidth - MobilePx(24));
-  Toast.SetBounds((frmMain.ClientWidth - W) div 2, frmMain.ClientHeight - MobilePx(130), W, H);
+  W:= Toast.Canvas.TextWidth(AText) + H;
+  // A long text is in two lines
+  Toast.FLines:= W > AHost.ClientWidth - MobilePx(24);
+  if Toast.FLines then
+  begin
+    W:= AHost.ClientWidth - MobilePx(24);
+    H:= MobilePx(66);
+  end;
+  Toast.SetBounds((AHost.ClientWidth - W) div 2, AHost.ClientHeight - MobilePx(86) - H, W, H);
   Toast.Show;
   Toast.BringToFront;
   Toast.Invalidate;
   Toast.FTimer.Enabled:= False;
   Toast.FTimer.Enabled:= True;
+end;
+
+procedure MobileShowToast(const AText: String);
+begin
+  MobileShowToastOn(GetHostForm, AText);
 end;
 
 function MobileCreateShade(AHost: TCustomForm; AOwner: TComponent): TCustomControl;

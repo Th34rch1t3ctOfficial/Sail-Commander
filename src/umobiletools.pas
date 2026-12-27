@@ -17,28 +17,7 @@ unit uMobileTools;
 interface
 
 uses
-  Classes, SysUtils, uFile, uFileView;
-
-{en
-   Shows the page for renaming of the files, @false when it is not possible
-}
-procedure MobileMultiRename(AView: TFileView; AFiles: TFiles);
-{en
-   Shows the page for synchronizing of the folders in both panels
-}
-procedure MobileSyncDirs(ALeft, ARight: TFileView);
-{en
-   Asks what to copy and puts it to the clipboard
-}
-procedure MobileCopyNames(AView: TFileView);
-
-implementation
-
-uses
-  LCLType, LCLIntf, Controls, Forms, Graphics, StdCtrls, ExtCtrls, Math, Types, LazUTF8, Clipbrd, BaseUnix,
-  DCOSUtils, DCStrUtils, DCClassesUtf8, uMobile, uMobileUI, uGlobs, uLng, uPixMapManager, uGraphics,
-  uDCUtils, uFileProperty, uFileSource, uFileSystemFileSource, uFileSourceOperation, uFileSourceCopyOperation,
-  uFileSourceOperationOptions, DCBasicTypes, DCDateTimeUtils, uFileSystemDeleteOperation, uOperationsManager, uShowMsg, uTypes, uFileProcs, fMain;
+  Classes, SysUtils, Controls, Forms, Graphics, ExtCtrls, LCLType, Types, uFile, uFileView;
 
 const
   ID_BACK = 1;
@@ -58,7 +37,7 @@ type
      is registered when it is drawn
   }
   TToolView = class(TCustomControl)
-  private
+  protected
     FHits: array of record
       Rect: TRect;
       Id: Integer;
@@ -112,6 +91,28 @@ type
       AOldFormWidth, ANewFormWidth: Integer); override;
   end;
 
+{en
+   Shows the page for renaming of the files, @false when it is not possible
+}
+procedure MobileMultiRename(AView: TFileView; AFiles: TFiles);
+{en
+   Shows the page for synchronizing of the folders in both panels
+}
+procedure MobileSyncDirs(ALeft, ARight: TFileView);
+{en
+   Asks what to copy and puts it to the clipboard
+}
+procedure MobileCopyNames(AView: TFileView);
+
+implementation
+
+uses
+  LCLIntf, StdCtrls, Math, LazUTF8, Clipbrd, BaseUnix,
+  DCOSUtils, DCStrUtils, DCClassesUtf8, uMobile, uMobileUI, uGlobs, uLng, uPixMapManager, uGraphics,
+  uDCUtils, uFileProperty, uFileSource, uFileSystemFileSource, uFileSourceOperation, uFileSourceCopyOperation,
+  uFileSourceOperationOptions, DCBasicTypes, DCDateTimeUtils, uFileSystemDeleteOperation, uOperationsManager, uShowMsg, uTypes, uFileProcs, fMain;
+
+type
   TLetterCase = (lcKeep, lcLower, lcUpper, lcFirst);
 
   { TRenameView }
