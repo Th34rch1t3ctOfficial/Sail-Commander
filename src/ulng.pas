@@ -243,9 +243,9 @@ resourcestring
   rsMobileTrashDelete = 'Delete permanently';
   rsMobileTrashDeleteAsk = 'Delete "%s" for good?';
   rsMobileTrashNone = 'The trash is empty';
-  rsMobileMenuExit = 'Exit';
-  rsMobileMenuSettings = 'Settings...';
+  rsMobileMenuSettings = 'Settings';
   rsMobileMenuHelp = 'Help';
+  rsMobileMenuDonate = 'Donate';
   rsMobileSettings = 'Settings';
   rsMobileSettingsAbout = 'About';
   rsMobileSettingsAboutItem = 'About/Version information';

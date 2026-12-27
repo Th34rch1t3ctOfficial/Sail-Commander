@@ -11539,17 +11539,19 @@ msgstr "Úložiště Androidu"
 msgid "Edit bookmarks"
 msgstr "Upravit záložky"
 
-#: ulng.rsmobilemenuexit
-msgid "Exit"
-msgstr "Konec"
-
 #: ulng.rsmobilemenusettings
-msgid "Settings..."
-msgstr "Nastavení..."
+msgctxt "ulng.rsmobilemenusettings"
+msgid "Settings"
+msgstr "Nastavení"
 
 #: ulng.rsmobilemenuhelp
 msgid "Help"
 msgstr "Nápověda"
+
+#: ulng.rsmobilemenudonate
+msgctxt "ulng.rsmobilemenudonate"
+msgid "Donate"
+msgstr "Donate"
 
 #: ulng.rsmobilesettings
 msgid "Settings"

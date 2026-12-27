@@ -11459,16 +11459,18 @@ msgstr ""
 msgid "Edit bookmarks"
 msgstr ""
 
-#: ulng.rsmobilemenuexit
-msgid "Exit"
-msgstr ""
-
 #: ulng.rsmobilemenusettings
-msgid "Settings..."
+msgctxt "ulng.rsmobilemenusettings"
+msgid "Settings"
 msgstr ""
 
 #: ulng.rsmobilemenuhelp
 msgid "Help"
+msgstr ""
+
+#: ulng.rsmobilemenudonate
+msgctxt "ulng.rsmobilemenudonate"
+msgid "Donate"
 msgstr ""
 
 #: ulng.rsmobilesettings

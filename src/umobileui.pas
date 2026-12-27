@@ -1557,7 +1557,7 @@ var
   MainMenuHandler: TMainMenuHandler = nil;
 
 const
-  MM_EXIT = 1;
+  MM_DONATE = 1;
   MM_SETTINGS = 2;
   MM_THEME = 3;
   MM_HELP = 4;
@@ -1565,10 +1565,10 @@ const
 procedure TMainMenuHandler.ItemClick(Sender: TObject);
 begin
   case TMenuItem(Sender).Tag of
-    MM_EXIT:     frmMain.Commands.cm_Exit([]);
     MM_SETTINGS: MobileShowSettings;
     MM_THEME:    MobileToggleTheme;
     MM_HELP:     frmMain.Commands.cm_HelpIndex([]);
+    MM_DONATE:   ; // Prepared, does nothing yet
   end;
 end;
 
@@ -1590,10 +1590,10 @@ begin
   // Owned by the main window, so it is freed together with it
   if Assigned(MainMenu) then MainMenu.Items.Clear
   else MainMenu:= TPopupMenu.Create(frmMain);
-  AddItem(rsMobileMenuExit, MM_EXIT);
   AddItem(rsMobileMenuSettings, MM_SETTINGS);
   AddItem(rsMobileMenuTheme, MM_THEME);
   AddItem(rsMobileMenuHelp, MM_HELP);
+  AddItem(rsMobileMenuDonate, MM_DONATE);
   MobileHookPopupMenus;
   MainMenu.PopUp(APoint.X, APoint.Y);
 end;
