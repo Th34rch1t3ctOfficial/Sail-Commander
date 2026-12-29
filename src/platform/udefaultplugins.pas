@@ -31,7 +31,7 @@ uses
 
 const
   { Default plugins list version number }
-  pdVersion = 4;
+  pdVersion = 5;
 
 const
   WcxMask = '*.wcx'{$IFDEF CPU64} + ';*.wcx64'{$ENDIF};
@@ -89,19 +89,37 @@ uses
   {$IF DEFINED(CPU64)}
   DCStrUtils,
   {$ENDIF}
-  DCOSUtils, DCClassesUtf8, uGlobs, uLng, uDCUtils;
+  DCOSUtils, DCClassesUtf8, uGlobs, uLng, uDCUtils, uMobile;
 
 procedure UpdatePlugins;
 {$IF DEFINED(MSWINDOWS) or DEFINED(LINUX)}
 const
-  Z7ip = {$IFDEF MSWINDOWS}True{$ELSE}False{$ENDIF};
+  SEVENZIP_ONLY: array[0..20] of String = (
+    '7z', 'arj', 'cab', 'chm', 'cramfs', 'dmg', 'fat', 'hfs', 'iso', 'lha', 'lzh', 'msi',
+    'ntfs', 'rar', 'squashfs', 'taz', 'udf', 'vhd', 'wim', 'xar', 'z');
 {$ENDIF}
 var
   I: Integer;
   Folder: String;
+{$IF DEFINED(MSWINDOWS) or DEFINED(LINUX)}
+  J: Integer;
+  Z7ip: Boolean = {$IFDEF MSWINDOWS}True{$ELSE}False{$ENDIF};
+{$ENDIF}
+
+  procedure AddWdx(const AName, AFileName: String);
+  begin
+    if (gWdxPlugins.IndexOfName(AName) < 0) and mbFileExists(mbExpandFileName(Folder + AFileName)) then
+      gWdxPlugins.Add(Folder + AFileName);
+  end;
+
 begin
   // Wcx plugins
   Folder:= '%commander_path%' + PathDelim + 'plugins' + PathDelim + 'wcx' + PathDelim;
+
+  {$IF DEFINED(LINUX)}
+  // On the phone the library of 7-Zip is in the package next to the plugin
+  Z7ip:= gMobileMode and mbFileExists(mbExpandFileName(Folder + 'sevenzip' + PathDelim + '7z.so'));
+  {$ENDIF}
 
   I:= gWCXPlugins.IndexOfName('zip');
   if I < 0 then
@@ -306,6 +324,31 @@ begin
   if I < 0 then
     gWCXPlugins.Add('b64', 1, Folder + 'base64' + PathDelim + 'base64.wcx');
 
+  {$IF DEFINED(LINUX)}
+  if gMobileMode then
+  begin
+    if Z7ip then
+    begin
+      // These formats were registered but turned off, because there was no
+      // library for them; it also reads archives RAR
+      for J:= Low(SEVENZIP_ONLY) to High(SEVENZIP_ONLY) do
+      begin
+        I:= gWCXPlugins.IndexOfName(SEVENZIP_ONLY[J]);
+        if I < 0 then
+          gWCXPlugins.Add(SEVENZIP_ONLY[J], 4, Folder + 'sevenzip' + PathDelim + 'sevenzip.wcx')
+        else begin
+          gWCXPlugins.Enabled[I]:= True;
+          gWCXPlugins.FileName[I]:= Folder + 'sevenzip' + PathDelim + 'sevenzip.wcx';
+          if SEVENZIP_ONLY[J] = 'rar' then gWCXPlugins.Flags[I]:= 4;
+        end;
+      end;
+    end;
+    if (gWCXPlugins.IndexOfName('torrent') < 0) and
+       mbFileExists(mbExpandFileName(Folder + 'torrent' + PathDelim + 'torrent.wcx')) then
+      gWCXPlugins.Add('torrent', 0, Folder + 'torrent' + PathDelim + 'torrent.wcx');
+  end;
+  {$ENDIF}
+
   // Wdx plugins
   Folder:= '%commander_path%' + PathDelim + 'plugins' + PathDelim + 'wdx' + PathDelim;
 
@@ -323,6 +366,19 @@ begin
   begin
     gWdxPlugins.Add(Folder + 'audioinfo' + PathDelim + 'audioinfo.wdx');
   end;
+
+  {$IF DEFINED(LINUX)}
+  if gMobileMode then
+  begin
+    AddWdx('textline', 'textline' + PathDelim + 'textline.wdx');
+    // Plugins which are scripts need the library in the package
+    if mbFileExists(mbExpandFileName('%commander_path%' + PathDelim + 'liblua5.1.so.0')) then
+    begin
+      gLuaLib:= '%commander_path%' + PathDelim + 'liblua5.1.so.0';
+      AddWdx('descriptionwdx', 'scripts' + PathDelim + 'descriptionwdx.lua');
+    end;
+  end;
+  {$ENDIF}
 
   // Wfx plugins
   Folder:= '%commander_path%' + PathDelim + 'plugins' + PathDelim + 'wfx' + PathDelim;

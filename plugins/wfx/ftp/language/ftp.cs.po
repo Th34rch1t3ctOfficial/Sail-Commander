@@ -165,3 +165,55 @@ msgstr "Přidat připojení"
 msgid "Quick connection"
 msgstr "Rychlé připojení"
 
+#: ftplng.rsconnectionlost
+msgid "Connection lost, unable to reconnect!"
+msgstr "Spojení se přerušilo a nejde obnovit!"
+
+#: ftplng.rscannotconnect
+msgid "Can not connect to the server!"
+msgstr "K serveru se nejde připojit!"
+
+#: ftplng.rscannotsave
+msgid "Cannot save connection!"
+msgstr "Připojení se nepodařilo uložit!"
+
+#: ftplng.rsnameandhost
+msgid "You MUST at least specify a connection and host name!"
+msgstr "Vyplňte alespoň název připojení a adresu serveru!"
+
+#: ftplng.rskeypair
+msgid "You must enter the location of the public/private key pair!"
+msgstr "Vyplňte umístění veřejného i soukromého klíče!"
+
+#: ftplng.rsnoopenssl
+msgid "OpenSSL library not found! It is needed for encrypted connections."
+msgstr "Chybí knihovna OpenSSL, bez ní nefungují šifrovaná připojení."
+
+#: ftplng.rsnolibssh
+msgid "LibSSH2 library not found! It is needed for SFTP and SCP."
+msgstr "Chybí knihovna LibSSH2, bez ní nefungují SFTP a SCP."
+
+#: ftplng.rssshfirsttime
+msgid "You are using this connection for the first time.\nPlease verify that the following host fingerprint matches the fingerprint of your server:"
+msgstr "K tomuto serveru se připojujete poprvé.\nOvěřte, že jeho otisk odpovídá otisku vašeho serveru:"
+
+#: ftplng.rssshchanged
+msgid "WARNING!\nThe fingerprint of the host has changed!\nPlease make sure that the new fingerprint matches your server:"
+msgstr "POZOR!\nOtisk serveru se změnil!\nOvěřte, že nový otisk patří vašemu serveru:"
+
+#: ftplng.rswebunknowncertificate
+msgid "The certificate of this server is not signed by a known authority. Connect only when you know the server. Do you want to connect?"
+msgstr "Certifikát tohoto serveru není podepsaný známou autoritou. Připojte se jen tehdy, když server znáte. Připojit?"
+
+#: ftplng.rswebchangedcertificate
+msgid "WARNING! The certificate of this server has changed, somebody else may pretend to be your server. Do you want to connect?"
+msgstr "POZOR! Certifikát tohoto serveru se změnil, za server se může někdo vydávat. Připojit?"
+
+#: ftplng.rswebnocertificate
+msgid "The server has no certificate"
+msgstr "Server nemá žádný certifikát"
+
+#: ftplng.rswebreadonly
+msgid "Files can not be written to this server, it is only for reading"
+msgstr "Na tento server nejde zapisovat, je jen pro čtení"
+

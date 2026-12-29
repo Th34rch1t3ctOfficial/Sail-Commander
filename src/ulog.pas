@@ -39,7 +39,7 @@ procedure LogWrite({%H-}Thread: TThread; const sText: String; LogMsgType: TLogMs
 implementation
 
 uses
-  SysUtils, Forms, FileUtil, fMain, uDebug, uGlobs, uFileProcs, DCOSUtils, uDCUtils;
+  SysUtils, Forms, FileUtil, fMain, uDebug, uGlobs, uFileProcs, DCOSUtils, uDCUtils, uMobile, uMobileUI;
 
 type
   PLogMessage = ^TLogMessage;
@@ -60,6 +60,7 @@ type
   private
     procedure ShowLogWindow;
     procedure WriteInMainThread(Data: PtrInt);
+    procedure ShowInMainThread(Data: PtrInt);
   public
     constructor Create;
     destructor Destroy; override;
@@ -122,6 +123,17 @@ begin
   end;
 end;
 
+procedure TLogWriter.ShowInMainThread(Data: PtrInt);
+var
+  Msg: PLogMessage absolute Data;
+begin
+  try
+    if not Application.Terminated then MobileShowToast(Msg^.Message);
+  finally
+    Dispose(Msg);
+  end;
+end;
+
 constructor TLogWriter.Create;
 begin
   InitCriticalSection(FMutex);
@@ -142,7 +154,18 @@ var
   ActualLogFileName: String;
   ALogFileList: TStringList;
 begin
-  if Assigned(fMain.frmMain) and (bForce or gLogWindow) then
+  // There is no space for the log on a phone, only errors are shown
+  if gMobileMode and Assigned(fMain.frmMain) and bForce and (not gLogWindow) then
+  begin
+    if LogMsgType = lmtError then
+    begin
+      New(LogMessage);
+      LogMessage^.Message:= sText;
+      LogMessage^.MessageType:= LogMsgType;
+      Application.QueueAsyncCall(@ShowInMainThread, {%H-}PtrInt(LogMessage));
+    end;
+  end
+  else if Assigned(fMain.frmMain) and (bForce or gLogWindow) then
   begin
     if bForce and (not frmMain.seLogWindow.Visible) then
     begin

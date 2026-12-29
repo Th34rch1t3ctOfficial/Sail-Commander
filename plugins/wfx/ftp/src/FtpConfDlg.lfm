@@ -143,6 +143,10 @@ object DialogBox: TDialogBox
           'FTPES'
           'SSH+SCP'
           'SFTP'
+          'WebDAV (http)'
+          'WebDAV (https)'
+          'HTTP'
+          'HTTPS'
         )
         Style = csDropDownList
         TabOrder = 2

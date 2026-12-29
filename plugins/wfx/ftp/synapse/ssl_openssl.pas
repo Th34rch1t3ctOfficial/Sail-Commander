@@ -861,7 +861,7 @@ begin
   Result := sb.ToString;
 {$ELSE}
   setlength(Result, EVP_MAX_MD_SIZE);
-  X509Digest(cert, EvpGetDigestByName('MD5'), Result, x);
+  X509Digest(cert, EvpGetDigestByName('SHA256'), Result, x);
   SetLength(Result, x);
 {$ENDIF}
   X509Free(cert);

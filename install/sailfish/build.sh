@@ -172,11 +172,14 @@ build_doublecmd()
     exit 1
   fi
 
-  # Plugins without external dependencies, they are optional
+  # Plugins, they are optional
   (
     cd plugins
     for PLUGIN in wcx/base64/src/base64wcx.lpi wcx/cpio/src/cpio.lpi \
                   wcx/deb/src/deb.lpi wcx/rpm/src/rpm.lpi wcx/zip/src/Zip.lpi \
+                  wcx/sevenzip/src/SevenZipWcx.lpi wcx/torrent/src/torrent.lpi \
+                  wdx/audioinfo/src/AudioInfo.lpi wdx/deb_wdx/src/deb_wdx.lpi \
+                  wdx/rpm_wdx/src/rpm_wdx.lpi wdx/textline/src/TextLine.lpi \
                   wfx/ftp/src/ftp.lpi; do
       $lazbuild $PLUGIN $DC_ARCH || echo "*** Warning: cannot build $PLUGIN"
     done
@@ -185,10 +188,20 @@ build_doublecmd()
   )
 }
 
+# Libraries used by the plugins, without them the plugins are not registered
+build_libraries()
+{
+  for LIBRARY in sevenzip libssh2 lua; do
+    install/sailfish/libraries.sh "$TOOLCHAIN/libraries-source" "$TOOLCHAIN/libraries" $LIBRARY ||
+      echo "*** Warning: cannot build the library $LIBRARY"
+  done
+}
+
 install_fpc
 configure_fpc
 install_lazarus
 build_qt5pas
 build_doublecmd
+build_libraries
 
 echo "*** Done"

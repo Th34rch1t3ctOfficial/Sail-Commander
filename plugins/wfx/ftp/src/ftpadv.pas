@@ -61,6 +61,7 @@ type
     procedure Clear; override;
     procedure ParseLines; override;
     procedure Assign(Value: TFTPList); override;
+    property Position: Integer read FIndex;
   end;
 
   { TProgressStream }

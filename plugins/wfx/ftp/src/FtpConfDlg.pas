@@ -49,11 +49,7 @@ procedure ShowWarningSSL;
 begin
   with gStartupInfo do
   begin
-    MessageBox(PAnsiChar('OpenSSL library not found!' + LineEnding +
-               'To use SSL connections, please install the OpenSSL ' +
-               'libraries (' + DLLSSLName + ' and ' + DLLUtilName + ')!'),
-               'OpenSSL', MB_OK or MB_ICONERROR
-               );
+    MessageBox(PAnsiChar(rsNoOpenSSL), 'OpenSSL', MB_OK or MB_ICONERROR);
   end;
 end;
 
@@ -61,11 +57,7 @@ procedure ShowWarningSSH;
 begin
   with gStartupInfo do
   begin
-    MessageBox(PAnsiChar('LibSSH2 library not found!' + LineEnding +
-               'To use SSH2 connections, please install the LibSSH2 ' +
-               'library (' + LibSSHName + ')!'),
-               'LibSSH2', MB_OK or MB_ICONERROR
-               );
+    MessageBox(PAnsiChar(rsNoLibSSH), 'LibSSH2', MB_OK or MB_ICONERROR);
   end;
 end;
 
@@ -74,7 +66,7 @@ begin
   with gStartupInfo do
   begin
     SendDlgMsg(pDlg, 'gbSSH', DM_ENABLE, PtrInt(gConnection.OpenSSH), 0);
-    SendDlgMsg(pDlg, 'gbFTP', DM_ENABLE, PtrInt(not gConnection.OpenSSH), 0);
+    SendDlgMsg(pDlg, 'gbFTP', DM_ENABLE, PtrInt((not gConnection.OpenSSH) and (gConnection.Web = 0)), 0);
     if not gConnection.OpenSSH then
     begin
       SendDlgMsg(pDlg, 'chkCopySCP', DM_SETCHECK, 0, 0);
@@ -234,7 +226,7 @@ end;
 function DlgProc (pDlg: PtrUInt; DlgItemName: PAnsiChar; Msg, wParam, lParam: PtrInt): PtrInt; dcpcall;
 var
   Data: PtrInt;
-  Text: String;
+  Text, WebPath: String;
   Proxy: TFtpProxy;
 begin
   Result:= 0;
@@ -256,7 +248,11 @@ begin
             if IsIP6(Text) then Text := '[' + Text + ']';
             Text += ':' + gConnection.Port;
           end;
-          if gConnection.FullSSL then
+          if gConnection.Web = 1 then
+            Protocol:= 5 + Ord(gConnection.FullSSL)
+          else if gConnection.Web = 2 then
+            Protocol:= 7 + Ord(gConnection.FullSSL)
+          else if gConnection.FullSSL then
             Protocol:= 1
           else if gConnection.AutoTLS then
             Protocol:= 2
@@ -336,6 +332,7 @@ begin
             0: // FTP
               begin
                 Protocol:= Data;
+                gConnection.Web:= 0;
                 gConnection.OpenSSH:= False;
                 gConnection.OnlySCP:= False;
                 gConnection.FullSSL:= False;
@@ -350,6 +347,7 @@ begin
               end
               else begin
                 Protocol:= Data;
+                gConnection.Web:= 0;
                 gConnection.OpenSSH:= False;
                 gConnection.OnlySCP:= False;
                 gConnection.FullSSL:= (Data = 1);
@@ -365,11 +363,28 @@ begin
                end
               else begin
                 Protocol:= Data;
+                gConnection.Web:= 0;
                 gConnection.OpenSSH:= True;
                 gConnection.FullSSL:= False;
                 gConnection.AutoTLS:= False;
                 gConnection.OnlySCP:= (Data = 3);
                 SendDlgMsg(pDlg, 'chkCopySCP', DM_SETCHECK, PtrInt(Data = 3), 0);
+              end;
+            end;
+            5..8: // WebDAV, WebDAV (https), HTTP, HTTPS
+            begin
+              if (Data in [6, 8]) and (SSLImplementation = TSSLNone) then
+              begin
+                ShowWarningSSL;
+                SendDlgMsg(pDlg, 'cmbProtocol', DM_LISTSETITEMINDEX, Protocol, 0);
+              end
+              else begin
+                Protocol:= Data;
+                gConnection.OpenSSH:= False;
+                gConnection.OnlySCP:= False;
+                gConnection.AutoTLS:= False;
+                gConnection.Web:= (Data - 3) div 2;
+                gConnection.FullSSL:= (Data in [6, 8]);
               end;
             end;
           end;
@@ -436,9 +451,24 @@ begin
             Text:= PAnsiChar(Data);
             if (Length(Text) = 0) or (Length(gConnection.ConnectionName) = 0) then
             begin
-              gStartupInfo.MessageBox('You MUST at least specify a connection and host name!',
+              gStartupInfo.MessageBox(PAnsiChar(rsNameAndHost),
                                       nil, MB_OK or MB_ICONERROR);
               Exit;
+            end;
+            WebPath:= EmptyStr;
+            if gConnection.Web > 0 then
+            begin
+              // The address can be copied from a browser
+              Text:= Trim(Text);
+              if ExtractConnectionProt(Text) = 'https' then gConnection.FullSSL:= True;
+              Data:= Pos('://', Text);
+              if Data > 0 then Delete(Text, 1, Data + 2);
+              Data:= Pos('/', Text);
+              if Data > 0 then
+              begin
+                WebPath:= Copy(Text, Data, MaxInt);
+                SetLength(Text, Data - 1);
+              end;
             end;
             gConnection.Host:= ExtractConnectionHost(Text);
             gConnection.Port:= ExtractConnectionPort(Text);
@@ -452,7 +482,10 @@ begin
             gConnection.MasterPassword:= Boolean(Data);
             Data:= SendDlgMsg(pDlg, 'edtRemoteDir', DM_GETTEXT, 0, 0);
             Text:= PAnsiChar(Data);
-            gConnection.Path:= UTF8ToSys(Text);
+            if Length(WebPath) > 1 then
+              gConnection.Path:= WebPath
+            else
+              gConnection.Path:= UTF8ToSys(Text);
             Data:= SendDlgMsg(pDlg, 'edtInitCommands', DM_GETTEXT, 0, 0);
             Text:= PAnsiChar(Data);
             gConnection.InitCommands:= Text;
@@ -477,7 +510,7 @@ begin
               if (Length(gConnection.PublicKey) > 0) and (Length(gConnection.PrivateKey) = 0) or
                  (Length(gConnection.PublicKey) = 0) and (Length(gConnection.PrivateKey) > 0) then
               begin
-                gStartupInfo.MessageBox('You must enter the location of the public/private key pair!',
+                gStartupInfo.MessageBox(PAnsiChar(rsKeyPair),
                                         nil, MB_OK or MB_ICONERROR);
                 Exit;
               end;

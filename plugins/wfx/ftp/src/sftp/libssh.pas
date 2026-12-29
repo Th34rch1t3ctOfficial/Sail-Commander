@@ -542,6 +542,11 @@ end;
 
 procedure Initialize;
 begin
+{$IF DEFINED(LINUX)}
+  // The library in the package of the program
+  libssh2:= LoadLibrary(GetEnvironmentVariable('COMMANDER_PATH') + '/' + LibSSHName);
+  if (libssh2 = NilHandle) then
+{$ENDIF}
   libssh2:= LoadLibrary(LibSSHName);
   if (libssh2 <> NilHandle) then
   try

@@ -54,6 +54,7 @@ type
     UseAllocate: Boolean;
     Encoding: AnsiString;
     Fingerprint: AnsiString;
+    Web: Integer; // 0 - not a web server, 1 - WebDAV, 2 - pages with links
     InitCommands: AnsiString;
     ShowHiddenItems: Boolean;
     PasswordChanged: Boolean;
@@ -121,7 +122,7 @@ implementation
 
 uses
   IniFiles, StrUtils, FtpAdv, FtpUtils, FtpConfDlg, syncobjs, LazFileUtils,
-  LazUTF8, DCClassesUtf8, DCConvertEncoding, SftpSend, ScpSend, FtpProxy,
+  LazUTF8, DCClassesUtf8, DCConvertEncoding, SftpSend, ScpSend, WebSend, FtpProxy,
   FtpPropDlg, FtpLng, DCFileAttributes;
 
 var
@@ -177,6 +178,7 @@ begin
     Connection.CopySCP:= IniFile.ReadBool('FTP', 'Connection' + sIndex + 'CopySCP', False);
     Connection.AgentSSH:= IniFile.ReadBool('FTP', 'Connection' + sIndex + 'AgentSSH', False);
     Connection.UseAllocate:= IniFile.ReadBool('FTP', 'Connection' + sIndex + 'UseAllocate', False);
+    Connection.Web:= IniFile.ReadInteger('FTP', 'Connection' + sIndex + 'Web', 0);
     Connection.PublicKey := IniFile.ReadString('FTP', 'Connection' + sIndex + 'PublicKey', EmptyStr);
     Connection.PrivateKey := IniFile.ReadString('FTP', 'Connection' + sIndex + 'PrivateKey', EmptyStr);
     Connection.Fingerprint:= IniFile.ReadString('FTP', 'Connection' + sIndex + 'Fingerprint', EmptyStr);
@@ -222,6 +224,7 @@ begin
     IniFile.WriteBool('FTP', 'Connection' + sIndex + 'CopySCP', Connection.CopySCP);
     IniFile.WriteBool('FTP', 'Connection' + sIndex + 'AgentSSH', Connection.AgentSSH);
     IniFile.WriteBool('FTP', 'Connection' + sIndex + 'UseAllocate', Connection.UseAllocate);
+    IniFile.WriteInteger('FTP', 'Connection' + sIndex + 'Web', Connection.Web);
     IniFile.WriteString('FTP', 'Connection' + sIndex + 'PublicKey', Connection.PublicKey);
     IniFile.WriteString('FTP', 'Connection' + sIndex + 'PrivateKey', Connection.PrivateKey);
     IniFile.WriteString('FTP', 'Connection' + sIndex + 'Fingerprint', Connection.Fingerprint);
@@ -332,7 +335,7 @@ begin
             Connection := TConnection(ConnectionList.Objects[I]);
             if not FtpLogin(Connection, FtpSend) then
               begin
-                RequestProc(PluginNumber, RT_MsgOK, nil, 'Connection lost, unable to reconnect!', nil, MAX_PATH);
+                RequestProc(PluginNumber, RT_MsgOK, nil, PWideChar(CeUtf8ToUtf16(rsConnectionLost)), nil, MAX_PATH);
                 Exit;
               end;
           end;
@@ -347,7 +350,15 @@ begin
       if I >= 0 then
       begin
         Connection := TConnection(ConnectionList.Objects[I]);
-        if Connection.OpenSSH then
+        if Connection.Web > 0 then
+        begin
+          FtpSend := TWebSend.Create(Connection.Encoding);
+          TWebSend(FtpSend).WebDAV := (Connection.Web = 1);
+          TWebSend(FtpSend).Fingerprint := Connection.Fingerprint;
+          FtpSend.ChangeWorkingDir(Connection.Path);
+          FtpSend.UserName := EmptyStr;
+        end
+        else if Connection.OpenSSH then
         begin
           if Connection.OnlySCP then
             FtpSend := TScpSend.Create(Connection.Encoding)
@@ -373,6 +384,8 @@ begin
         FtpSend.UseAllocate:= Connection.UseAllocate;
         if Connection.Port <> EmptyStr then
           FtpSend.TargetPort := Connection.Port
+        else if Connection.Web > 0 then
+          FtpSend.TargetPort := IfThen(Connection.FullSSL, '443', '80')
         else if Connection.FullSSL then
           FtpSend.TargetPort := cFtpsPort;
         if Connection.UserName <> EmptyStr then
@@ -384,6 +397,8 @@ begin
         end;
         // if no saved password then ask it
         if Connection.OpenSSH and (Connection.AgentSSH or ((Connection.PrivateKey <> '') and (Connection.PublicKey <> ''))) then
+          APassword:= EmptyStr
+        else if (Connection.Web > 0) and (Length(Connection.UserName) = 0) then
           APassword:= EmptyStr
         else if Length(Connection.Password) > 0 then
           APassword:= Connection.Password
@@ -399,7 +414,7 @@ begin
         // try to connect
         if not FtpLogin(Connection, FtpSend) then
         begin
-          RequestProc(PluginNumber, RT_MsgOK, nil, 'Can not connect to the server!', nil, MAX_PATH);
+          RequestProc(PluginNumber, RT_MsgOK, nil, PWideChar(CeUtf8ToUtf16(rsCanNotConnect)), nil, MAX_PATH);
           FreeAndNil(FtpSend);
         end
         else begin
@@ -414,6 +429,12 @@ begin
               Connection.Fingerprint:= TScpSend(FtpSend).Fingerprint;
               WriteConnectionList;
             end;
+          end;
+          if (FtpSend is TWebSend) and (ConnectionName <> cQuickConnection) and
+             (Connection.Fingerprint <> TWebSend(FtpSend).Fingerprint) then
+          begin
+            Connection.Fingerprint:= TWebSend(FtpSend).Fingerprint;
+            WriteConnectionList;
           end;
           Result:= True;
         end;
@@ -501,7 +522,7 @@ begin
           begin
             if CryptFunc(FS_CRYPT_MOVE_PASSWORD, Connection.ConnectionName, ConnectionName) <> FS_FILE_OK then
             begin
-              gStartupInfo.MessageBox('Cannot save connection!', 'FTP', MB_OK or MB_ICONERROR);
+              gStartupInfo.MessageBox(PAnsiChar(rsCanNotSave), 'FTP', MB_OK or MB_ICONERROR);
               Exit(False);
             end;
           end;
@@ -844,7 +865,8 @@ begin
     end
     else if GetConnectionByPath(OldName, FtpSend, sOldName) then
     begin
-      if FtpSend is TScpSend then
+      if FtpSend is TWebSend then TWebSend(FtpSend).Overwrite:= OverWrite;
+      if (FtpSend is TScpSend) or (FtpSend is TWebSend) then
       begin
         sNewName := FtpSend.ClientToServer(NewName);
         sNewName := ExtractRemoteFileName(sNewName);
@@ -881,6 +903,11 @@ begin
       sNewName := FtpSend.ClientToServer(NewName);
       sNewName := ExtractRemoteFileName(sNewName);
       ProgressProc(PluginNumber, OldName, NewName, 0);
+      if FtpSend is TWebSend then
+      begin
+        if (not OverWrite) and FtpSend.FileExists(sNewName) then Exit(FS_FILE_EXISTS);
+        TWebSend(FtpSend).Overwrite:= OverWrite;
+      end;
       if FtpSend.RenameFile(sOldName, sNewName) then
       begin
         ProgressProc(PluginNumber, OldName, NewName, 100);
@@ -1199,6 +1226,7 @@ begin
   gStartupInfo:= StartupInfo^;
   DefaultIniName:= gStartupInfo.PluginConfDir + DefaultIniName;
   TranslateResourceStrings;
+  IgnoreBrokenPipe;
 
   try
     IniFile := TIniFileEx.Create(DefaultIniName, fmOpenReadWrite);
@@ -1237,6 +1265,7 @@ end;
 
 procedure TConnection.Assign(Connection: TConnection);
 begin
+  Web:= Connection.Web;
   Path:= Connection.Path;
   Host:= Connection.Host;
   Port:= Connection.Port;

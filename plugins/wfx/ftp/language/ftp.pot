@@ -160,3 +160,55 @@ msgstr ""
 msgid "Quick connection"
 msgstr ""
 
+#: ftplng.rsconnectionlost
+msgid "Connection lost, unable to reconnect!"
+msgstr ""
+
+#: ftplng.rscannotconnect
+msgid "Can not connect to the server!"
+msgstr ""
+
+#: ftplng.rscannotsave
+msgid "Cannot save connection!"
+msgstr ""
+
+#: ftplng.rsnameandhost
+msgid "You MUST at least specify a connection and host name!"
+msgstr ""
+
+#: ftplng.rskeypair
+msgid "You must enter the location of the public/private key pair!"
+msgstr ""
+
+#: ftplng.rsnoopenssl
+msgid "OpenSSL library not found! It is needed for encrypted connections."
+msgstr ""
+
+#: ftplng.rsnolibssh
+msgid "LibSSH2 library not found! It is needed for SFTP and SCP."
+msgstr ""
+
+#: ftplng.rssshfirsttime
+msgid "You are using this connection for the first time.\nPlease verify that the following host fingerprint matches the fingerprint of your server:"
+msgstr ""
+
+#: ftplng.rssshchanged
+msgid "WARNING!\nThe fingerprint of the host has changed!\nPlease make sure that the new fingerprint matches your server:"
+msgstr ""
+
+#: ftplng.rswebunknowncertificate
+msgid "The certificate of this server is not signed by a known authority. Connect only when you know the server. Do you want to connect?"
+msgstr ""
+
+#: ftplng.rswebchangedcertificate
+msgid "WARNING! The certificate of this server has changed, somebody else may pretend to be your server. Do you want to connect?"
+msgstr ""
+
+#: ftplng.rswebnocertificate
+msgid "The server has no certificate"
+msgstr ""
+
+#: ftplng.rswebreadonly
+msgid "Files can not be written to this server, it is only for reading"
+msgstr ""
+

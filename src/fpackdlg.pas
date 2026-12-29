@@ -188,6 +188,21 @@ begin
     cbCreateSFX.Visible := False;
     cbMultivolume.Checked := False;
     cbMultivolume.Visible := False;
+
+    // The table of the formats does not fit next to the options, all of them
+    // are in the list under the file name
+    FArchiveTypeCount := 9;
+    rgPacker.Visible := False;
+    pnlContent.Align := alTop;
+    pnlContent.AutoSize := True;
+    edtPackCmd.AnchorParallel(akRight, 0, pnlContent);
+    cbPackerList.AnchorParallel(akLeft, 0, edtPackCmd);
+    cbPackerList.AnchorToCompanion(akTop, 8, edtPackCmd);
+    cbPackerList.AnchorParallel(akRight, 0, edtPackCmd);
+    btnConfig.AnchorParallel(akLeft, 0, edtPackCmd);
+    btnConfig.AnchorToCompanion(akTop, 8, cbPackerList);
+    btnConfig.AnchorParallel(akRight, 0, edtPackCmd);
+    pnlOptions.AnchorToCompanion(akTop, 8, btnConfig);
   end;
 
   // WCX plugins
@@ -216,7 +231,7 @@ begin
       rgPacker.ItemIndex := 0;
     if cbPackerList.Items.Count > 0 then
       begin
-        cbOtherPlugins.Visible := True;
+        cbOtherPlugins.Visible := not gMobileMode;
         cbPackerList.Visible := True;
 
         if FExistsArchive then
@@ -226,6 +241,8 @@ begin
 
         if cbPackerList.ItemIndex < 0 then
           cbPackerList.ItemIndex := 0;
+
+        if gMobileMode then cbOtherPlugins.Checked := True;
       end
     else
       btnConfig.AnchorToCompanion(akTop, 6, rgPacker);

@@ -42,15 +42,43 @@ cp -r doc/en doc/mobile "$DC_INSTALL_DIR/doc/"
 
 # Plugins which have been built
 for PLUGIN in wcx/base64/base64.wcx wcx/cpio/cpio.wcx wcx/deb/deb.wcx \
-              wcx/rpm/rpm.wcx wcx/zip/zip.wcx wfx/ftp/ftp.wfx wfx/shares/shares.wfx; do
+              wcx/rpm/rpm.wcx wcx/zip/zip.wcx wcx/sevenzip/sevenzip.wcx \
+              wcx/torrent/torrent.wcx wdx/audioinfo/audioinfo.wdx \
+              wdx/deb_wdx/deb_wdx.wdx wdx/rpm_wdx/rpm_wdx.wdx wdx/textline/textline.wdx \
+              wfx/ftp/ftp.wfx wfx/shares/shares.wfx; do
   if [ -f "plugins/$PLUGIN" ]; then
     install -d "$DC_INSTALL_DIR/plugins/$(dirname $PLUGIN)"
     install -m 644 "plugins/$PLUGIN" "$DC_INSTALL_DIR/plugins/$PLUGIN"
     if [ -d "plugins/$(dirname $PLUGIN)/language" ]; then
       cp -r "plugins/$(dirname $PLUGIN)/language" "$DC_INSTALL_DIR/plugins/$(dirname $PLUGIN)/"
     fi
+    if [ -f "plugins/${PLUGIN%.w?x}.lng" ]; then
+      install -m 644 "plugins/${PLUGIN%.w?x}.lng" "$DC_INSTALL_DIR/plugins/$(dirname $PLUGIN)/"
+    fi
   fi
 done
+
+# Libraries of the plugins (see libraries.sh)
+LIBRARIES=${TOOLCHAIN:-install/sailfish/toolchain}/libraries
+if [ -f "$LIBRARIES/7z.so" ]; then
+  install -d "$DC_INSTALL_DIR/plugins/wcx/sevenzip"
+  install -m 755 "$LIBRARIES/7z.so" "$DC_INSTALL_DIR/plugins/wcx/sevenzip/"
+fi
+if [ -f "$LIBRARIES/libssh2.so.1" ]; then
+  install -m 755 "$LIBRARIES/libssh2.so.1" "$DC_INSTALL_DIR/"
+  # Used only when the system has another version
+  install -d "$DC_INSTALL_DIR/compat"
+  install -m 755 "$LIBRARIES"/compat/* "$DC_INSTALL_DIR/compat/"
+fi
+if [ -f "$LIBRARIES/liblua5.1.so.0" ]; then
+  install -m 755 "$LIBRARIES/liblua5.1.so.0" "$DC_INSTALL_DIR/"
+  install -d "$DC_INSTALL_DIR/plugins/wdx/scripts"
+  install -m 644 plugins/wdx/scripts/descriptionwdx.lua "$DC_INSTALL_DIR/plugins/wdx/scripts/"
+fi
+if ls "$LIBRARIES"/license-*.txt >/dev/null 2>&1; then
+  install -m 644 "$LIBRARIES"/license-*.txt "$DC_INSTALL_DIR/doc/"
+fi
+echo "Libraries:" $(cd "$DC_INSTALL_DIR" && find . -name '*.so*')
 echo "Plugins:" $(cd "$DC_INSTALL_DIR/plugins" && find . -name '*.w?x')
 echo "Pages of the help:" $(find "$DC_INSTALL_DIR/doc" -name '*.html' | wc -l)
 

@@ -23,6 +23,7 @@ BuildRequires:  pkgconfig(Qt5Network)
 BuildRequires:  pkgconfig(Qt5PrintSupport)
 BuildRequires:  pkgconfig(dbus-1)
 BuildRequires:  pkgconfig(glib-2.0)
+BuildRequires:  pkgconfig(openssl)
 BuildRequires:  qt5-qmake
 BuildRequires:  make
 BuildRequires:  gcc-c++
@@ -30,6 +31,7 @@ BuildRequires:  binutils
 BuildRequires:  curl
 BuildRequires:  tar
 BuildRequires:  gzip
+BuildRequires:  xz
 
 # The binary is built by Free Pascal, there is no debug information for RPM
 %define debug_package %{nil}
@@ -38,6 +40,9 @@ BuildRequires:  gzip
 # Do not export the bundled Qt binding library and do not require it
 %global __provides_exclude_from ^%{_libdir}/%{name}/.*$
 %global __requires_exclude ^libQt5Pas\\.so.*$
+# The libraries of the plugins and the copy of OpenSSL for them are in the
+# package, the system can have another version of OpenSSL
+%global __requires_exclude_from ^%{_libdir}/%{name}/(compat/.*|libssh2.*|liblua.*)$
 
 %description
 Sail Commander is a fork of Double Commander, a cross platform open source

@@ -148,7 +148,7 @@ uses
   SynEditWrappedView, SynEditMouseCmds, uPixMapManager, uMobileIcons,
   Math, GraphType, IntfGraphics, FPImage, LazUTF8, Process, uGlobsPaths, uGlobs, uLng, uMobile, uEarlyConfig,
   uShowMsg, uTouchFileView, fMain, fOptions, fOptionsFrame, LResources, ImgList, DateUtils, uFile, uFileView, uFileSource,
-  uHotDir, uDCUtils, uTypes,
+  uHotDir, uDCUtils, uTypes, uOSUtils,
   uFileSystemFileSource, uSearchResultFileSource, uFindFiles, uFindThread, uFileSourceProperty
 {$IF DEFINED(LCLQT5)}
   , WSLCLClasses, QtWSMenus, QtWSComCtrls, qtwidgets, qtobjects, qt5, qtint, QtWSDialogs, InterfaceBase, Dialogs, DCOSUtils, uSysFolders, uXdg
@@ -352,6 +352,11 @@ begin
   Result:= Screen.ActiveCustomForm;
   if (Result = nil) or (not Result.Visible) or (Result.ClassName = 'TfrmHackForm') then
     Result:= frmMain;
+  // A dialog is inside the main window, which can stay the active one. The list
+  // would be behind the dialog then
+  if (Result = frmMain) and Assigned(Screen.GetCurrentModalForm) and
+     Screen.GetCurrentModalForm.Visible and (Screen.GetCurrentModalForm.Parent = frmMain) then
+    Result:= Screen.GetCurrentModalForm;
 end;
 
 function BlendColor(AColor, BColor: TColor; APercent: Integer): TColor;
@@ -1599,7 +1604,9 @@ begin
     MM_THEME:    MobileToggleTheme;
     MM_HELP:     frmMain.Commands.cm_HelpIndex([]);
     MM_DONATE:
-      if not OpenURL(DONATE_URL) then msgError(rsMobileDonateFailed + LineEnding + DONATE_URL);
+      // LCL looks only for browsers which are not on Sailfish OS
+      if not (mbFileExists('/usr/bin/xdg-open') and ExecCmdFork('/usr/bin/xdg-open ' + DONATE_URL)) and
+         not OpenURL(DONATE_URL) then msgError(rsMobileDonateFailed + LineEnding + DONATE_URL);
   end;
 end;
 

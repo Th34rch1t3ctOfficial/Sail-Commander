@@ -99,7 +99,7 @@ implementation
 
 uses
   CTypes, LazUTF8, FtpFunc, DCStrUtils, DCClassesUtf8, DCOSUtils, DCDateTimeUtils,
-  DCBasicTypes, DCConvertEncoding, FileUtil, Base64, LConvEncoding, SynaCode, StrUtils;
+  DCBasicTypes, DCConvertEncoding, FileUtil, Base64, LConvEncoding, SynaCode, StrUtils, FtpLng;
 
 const
   TXT_BUFFER_SIZE = 4096;
@@ -479,9 +479,9 @@ begin
       if FFingerPrint <> F then
       begin
         if FFingerprint = EmptyStr then
-          Message:= 'You are using this connection for the first time.' + LineEnding + 'Please verify that the following host fingerprint matches the fingerprint of your server:'
+          Message:= CeUtf8ToUtf16(rsSSHFirstTime)
         else begin
-          Message:= 'WARNING!' + LineEnding + 'The fingerprint of the host has changed!' + LineEnding + 'Please make sure that the new fingerprint matches your server:';
+          Message:= CeUtf8ToUtf16(rsSSHChanged);
         end;
         Message += UnicodeString(LineEnding + LineEnding + SS);
         if not RequestProc(PluginNumber, RT_MsgYesNo, nil, PWideChar(Message), nil, 0) then

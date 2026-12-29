@@ -137,6 +137,11 @@ var
   DLLSSLName2: string = 'libssl32.dll';
   DLLUtilName: string = 'libeay32.dll';
   {$ENDIF}
+{$IFDEF LINUX}
+const
+  SSLLibNames: array[0..3] of string = (
+    'libssl.so.3', 'libssl.so.1.1', 'libssl.so', '%dir%/compat/libssl.so.1.1');
+{$ENDIF}
 {$IFDEF MSWINDOWS}
 const
   LibCount = 5;
@@ -2000,8 +2005,24 @@ begin
         end;
       end;
       {$ELSE}
+      {$IFDEF LINUX}
+      // Names without a version are only in the packages for developers,
+      // the last ones are the copies in the package of the program
+      for i := Low(SSLLibNames) to High(SSLLibNames) do
+      begin
+        s := StringReplace(SSLLibNames[i], '%dir%', GetEnvironmentVariable('COMMANDER_PATH'), []);
+        SSLUtilHandle := LoadLib(StringReplace(s, 'libssl', 'libcrypto', []));
+        SSLLibHandle := LoadLib(s);
+        if (SSLUtilHandle <> 0) and (SSLLibHandle <> 0) then Break;
+        if SSLUtilHandle <> 0 then FreeLibrary(SSLUtilHandle);
+        if SSLLibHandle <> 0 then FreeLibrary(SSLLibHandle);
+        SSLUtilHandle := 0;
+        SSLLibHandle := 0;
+      end;
+      {$ELSE}
       SSLUtilHandle := LoadLib(DLLUtilName);
       SSLLibHandle := LoadLib(DLLSSLName);
+      {$ENDIF}
       {$ENDIF}
 {$ENDIF}
       if (SSLLibHandle <> 0) and (SSLUtilHandle <> 0) then
@@ -2045,6 +2066,9 @@ begin
         _SslWrite := GetProcAddr(SSLLibHandle, 'SSL_write');
         _SslPending := GetProcAddr(SSLLibHandle, 'SSL_pending');
         _SslGetPeerCertificate := GetProcAddr(SSLLibHandle, 'SSL_get_peer_certificate');
+        // OpenSSL 3
+        if not Assigned(_SslGetPeerCertificate) then
+          _SslGetPeerCertificate := GetProcAddr(SSLLibHandle, 'SSL_get1_peer_certificate');
         _SslGetVersion := GetProcAddr(SSLLibHandle, 'SSL_get_version');
         _SslCtxSetVerify := GetProcAddr(SSLLibHandle, 'SSL_CTX_set_verify');
         _SslGetCurrentCipher := GetProcAddr(SSLLibHandle, 'SSL_get_current_cipher');
