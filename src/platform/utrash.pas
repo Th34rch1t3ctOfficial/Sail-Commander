@@ -161,41 +161,95 @@ end;
 var
   // The first reason why something was not deleted
   TrashError: cint = 0;
+  TrashErrorName: RawByteString = '';
 
-procedure KeepError;
+type
+  TRawNames = array of RawByteString;
+
+procedure KeepError(const AName: RawByteString);
 begin
-  if TrashError = 0 then TrashError:= fpGetErrno;
+  if TrashError <> 0 then Exit;
+  TrashError:= fpGetErrno;
+  TrashErrorName:= AName;
+end;
+
+function TrashErrorText: String;
+begin
+  Result:= SysErrorMessage(TrashError);
+  // It says which file holds the folder
+  if Length(TrashErrorName) > 0 then
+    Result:= Result + LineEnding + ExtractFileName(TrashErrorName);
+end;
+
+{en
+   Names of everything in a directory, exactly as they are on the disk
+}
+function ListRawNames(const APath: RawByteString): TRawNames;
+var
+  ADir: pDir;
+  AEntry: pDirent;
+  AName: RawByteString;
+  ACount: Integer = 0;
+begin
+  Result:= nil;
+  ADir:= fpOpenDir(PAnsiChar(APath));
+  if ADir = nil then
+  begin
+    if fpGetErrno <> ESysENOENT then KeepError(APath);
+    Exit;
+  end;
+  repeat
+    AEntry:= fpReadDir(ADir^);
+    if AEntry = nil then Break;
+    AName:= PAnsiChar(@AEntry^.d_name[0]);
+    if (AName = '.') or (AName = '..') then Continue;
+    if ACount = Length(Result) then SetLength(Result, ACount * 2 + 16);
+    Result[ACount]:= AName;
+    Inc(ACount);
+  until False;
+  fpCloseDir(ADir^);
+  SetLength(Result, ACount);
 end;
 
 {en
    Goes through a directory, links are not followed
 }
-function WalkTrash(const APath: String; ADelete: Boolean): Int64;
+function WalkTrash(const APath: RawByteString; ADelete: Boolean): Int64;
 var
   AStat: Stat;
-  ASearch: TSearchRec;
+  I, ARound: Integer;
+  AFull: RawByteString;
+  ANames: TRawNames;
 begin
   Result:= 0;
   // A folder can be protected against deleting of its files
-  if ADelete and (fpLStat(APath, AStat) >= 0) and (AStat.st_mode and S_IRWXU <> S_IRWXU) then
-    fpChmod(APath, (AStat.st_mode and &7777) or S_IRWXU);
-  if FindFirst(APath + PathDelim + '*', faAnyFile or faHidden or faSysFile or faSymLink, ASearch) = 0 then
-  try
-    repeat
-      if (ASearch.Name = '.') or (ASearch.Name = '..') then Continue;
-      if fpLStat(APath + PathDelim + ASearch.Name, AStat) < 0 then Continue;
+  if ADelete and (fpLStat(PAnsiChar(APath), AStat) >= 0) and (AStat.st_mode and S_IRWXU <> S_IRWXU) then
+    fpChmod(PAnsiChar(APath), (AStat.st_mode and &7777) or S_IRWXU);
+  // The list is read before the deleting and once more after it, because
+  // something could be added meanwhile
+  for ARound:= 1 to 3 do
+  begin
+    ANames:= ListRawNames(APath);
+    if Length(ANames) = 0 then Break;
+    for I:= 0 to High(ANames) do
+    begin
+      AFull:= APath + PathDelim + ANames[I];
+      if fpLStat(PAnsiChar(AFull), AStat) < 0 then
+      begin
+        if ADelete and (fpGetErrno <> ESysENOENT) then KeepError(AFull);
+        Continue;
+      end;
       if fpS_ISDIR(AStat.st_mode) then
       begin
-        Result:= Result + WalkTrash(APath + PathDelim + ASearch.Name, ADelete);
-        if ADelete and (fpRmDir(APath + PathDelim + ASearch.Name) < 0) then KeepError;
+        Result:= Result + WalkTrash(AFull, ADelete);
+        if ADelete and (fpRmDir(PAnsiChar(AFull)) < 0) then KeepError(AFull);
       end
       else begin
         Result:= Result + AStat.st_size;
-        if ADelete and (fpUnlink(APath + PathDelim + ASearch.Name) < 0) then KeepError;
+        if ADelete and (fpUnlink(PAnsiChar(AFull)) < 0) then KeepError(AFull);
       end;
-    until FindNext(ASearch) <> 0;
-  finally
-    FindClose(ASearch);
+    end;
+    if (not ADelete) or (TrashError <> 0) then Break;
   end;
 end;
 
@@ -233,9 +287,10 @@ end;
 function EmptyTrash(AMounts: TStrings): String;
 begin
   TrashError:= 0;
+  TrashErrorName:= EmptyStr;
   WalkAllTrash(AMounts, True);
   Result:= EmptyStr;
-  if TrashError <> 0 then Result:= SysErrorMessage(TrashError);
+  if TrashError <> 0 then Result:= TrashErrorText;
 end;
 
 function ListTrash(AMounts: TStrings): TTrashedItems;
@@ -314,6 +369,7 @@ var
   AStat: Stat;
 begin
   TrashError:= 0;
+  TrashErrorName:= EmptyStr;
   AError:= EmptyStr;
   Result:= fpLStat(UTF8ToSys(AItem.Data), AStat) >= 0;
   if not Result then
@@ -331,8 +387,8 @@ begin
   if Result then
     mbDeleteFile(AItem.Info)
   else begin
-    KeepError;
-    AError:= SysErrorMessage(TrashError);
+    KeepError(EmptyStr);
+    AError:= TrashErrorText;
   end;
 end;
 {$ENDIF}

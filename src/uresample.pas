@@ -324,6 +324,20 @@ begin
   SrcIntfImage.Free;
 end;
 
+{en
+   The sum of the weights must be one, otherwise a regular grid is visible
+   in the picture which is made smaller
+}
+procedure NormalizeWeights(var AList: TCList);
+var
+  I: Integer;
+  ASum: Single = 0;
+begin
+  for I:= 0 to AList.n - 1 do ASum:= ASum + AList.p^[I].weight;
+  if ASum = 0 then Exit;
+  for I:= 0 to AList.n - 1 do AList.p^[I].weight:= AList.p^[I].weight / ASum;
+end;
+
 procedure Stretch(Src, Dst: TRasterImage; filter: TFilterProc; fwidth: single);
 var
   xscale, yscale	: single;		// Zoom scale factors
@@ -432,6 +446,7 @@ begin
           contrib^[i].p^[k].pixel := n;
           contrib^[i].p^[k].weight := weight;
         end;
+        NormalizeWeights(contrib^[i]);
       end;
     end else
     // Horizontal super-sampling
@@ -463,6 +478,7 @@ begin
           contrib^[i].p^[k].pixel := n;
           contrib^[i].p^[k].weight := weight;
         end;
+        NormalizeWeights(contrib^[i]);
       end;
     end;
 
@@ -566,6 +582,7 @@ begin
           contrib^[i].p^[k].pixel := n;
           contrib^[i].p^[k].weight := weight;
         end;
+        NormalizeWeights(contrib^[i]);
       end
     end else
     // Vertical super-sampling
@@ -597,6 +614,7 @@ begin
           contrib^[i].p^[k].pixel := n;
           contrib^[i].p^[k].weight := weight;
         end;
+        NormalizeWeights(contrib^[i]);
       end;
     end;
 

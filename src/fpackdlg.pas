@@ -101,7 +101,7 @@ uses
   uOperationsManager, uArchiveFileSourceUtil, uMultiArchiveFileSource,
   uWcxArchiveCopyInOperation, uMultiArchiveCopyInOperation, uMasks,
   DCStrUtils, uMultiArc, uWcxModule, uTempFileSystemFileSource,
-  uFileSourceCopyOperation, uShowForm, uShowMsg, uGlobsPaths;
+  uFileSourceCopyOperation, uShowForm, uShowMsg, uGlobsPaths, uMobile;
 
 function ShowPackDlg(const TheOwner: TComponent;
                      var params: TFileSourceConsultParams;
@@ -180,6 +180,15 @@ var
 begin
   FArchiveTypeCount := 0;
   FExistsArchive := (FArchiveType <> 'none');
+
+  // No archiver in the phone can do these
+  if gMobileMode then
+  begin
+    cbCreateSFX.Checked := False;
+    cbCreateSFX.Visible := False;
+    cbMultivolume.Checked := False;
+    cbMultivolume.Visible := False;
+  end;
 
   // WCX plugins
   for I:=0 to gWCXPlugins.Count - 1 do
@@ -381,6 +390,7 @@ begin
          EnableControl(btnConfig, ((gWCXPlugins.Flags[I] and PK_CAPS_OPTIONS) <> 0));
         // If plugin supports packing with password
         EnableControl(cbEncrypt, ((gWCXPlugins.Flags[I] and PK_CAPS_ENCRYPT) <> 0));
+        if not cbEncrypt.Enabled then cbEncrypt.Checked:= False;
         // If archive can not contain multiple files
         SwitchTarOptions((gWCXPlugins.Flags[I] and PK_CAPS_MULTIPLE) = 0);
         FPlugin:= True;

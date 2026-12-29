@@ -11470,7 +11470,7 @@ msgstr ""
 
 #: ulng.rsmobilemenudonate
 msgctxt "ulng.rsmobilemenudonate"
-msgid "Donate"
+msgid "Buy me tokens :)"
 msgstr ""
 
 #: ulng.rsmobilesettings
@@ -12311,6 +12311,41 @@ msgstr ""
 #: ulng.rsmobilehelpsearch
 msgctxt "ulng.rsmobilehelpsearch"
 msgid "Find text"
+msgstr ""
+
+#: ulng.rsmobileoperationsfiles
+msgctxt "ulng.rsmobileoperationsfiles"
+msgid "Files: %d / %d"
+msgstr ""
+
+#: ulng.rsmobileoperationsremaining
+msgctxt "ulng.rsmobileoperationsremaining"
+msgid "%s left"
+msgstr ""
+
+#: ulng.rsmobileoperationsfrom
+msgctxt "ulng.rsmobileoperationsfrom"
+msgid "From:"
+msgstr ""
+
+#: ulng.rsmobileoperationsto
+msgctxt "ulng.rsmobileoperationsto"
+msgid "To:"
+msgstr ""
+
+#: ulng.rsmobileoperationsstopping
+msgctxt "ulng.rsmobileoperationsstopping"
+msgid "Stopping…"
+msgstr ""
+
+#: ulng.rsmobileoperationsforce
+msgctxt "ulng.rsmobileoperationsforce"
+msgid "Does not react – quit Sail Commander"
+msgstr ""
+
+#: ulng.rsmobiledonatefailed
+msgctxt "ulng.rsmobiledonatefailed"
+msgid "The browser could not be opened."
 msgstr ""
 
 #: ulng.rsmobilecopied

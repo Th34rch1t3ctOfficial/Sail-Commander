@@ -804,7 +804,8 @@ begin
   begin
     WriteLog(AType + ': own window');
     // A change of an unpacked file would be lost
-    if StrBegins(AFileName, GetTempDir) then
+    if StrBegins(AFileName, GetTempDir) or StrBegins(AFileName, GetTempFolder) or
+       StrBegins(AFileName, GetTempFolderDeletableAtTheEnd) then
       ShowViewerByGlob(AFileName)
     else
       ShowEditorByGlob(AFileName);

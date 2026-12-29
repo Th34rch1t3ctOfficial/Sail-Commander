@@ -11550,8 +11550,8 @@ msgstr "Nápověda"
 
 #: ulng.rsmobilemenudonate
 msgctxt "ulng.rsmobilemenudonate"
-msgid "Donate"
-msgstr "Donate"
+msgid "Buy me tokens :)"
+msgstr "Kup mi tokeny :)"
 
 #: ulng.rsmobilesettings
 msgid "Settings"
@@ -12392,6 +12392,41 @@ msgstr "Odkaz vede mimo nápovědu, jeho adresa je zkopírovaná"
 msgctxt "ulng.rsmobilehelpsearch"
 msgid "Find text"
 msgstr "Hledat text"
+
+#: ulng.rsmobileoperationsfiles
+msgctxt "ulng.rsmobileoperationsfiles"
+msgid "Files: %d / %d"
+msgstr "Souborů: %d / %d"
+
+#: ulng.rsmobileoperationsremaining
+msgctxt "ulng.rsmobileoperationsremaining"
+msgid "%s left"
+msgstr "zbývá %s"
+
+#: ulng.rsmobileoperationsfrom
+msgctxt "ulng.rsmobileoperationsfrom"
+msgid "From:"
+msgstr "Z:"
+
+#: ulng.rsmobileoperationsto
+msgctxt "ulng.rsmobileoperationsto"
+msgid "To:"
+msgstr "Do:"
+
+#: ulng.rsmobileoperationsstopping
+msgctxt "ulng.rsmobileoperationsstopping"
+msgid "Stopping…"
+msgstr "Ruším…"
+
+#: ulng.rsmobileoperationsforce
+msgctxt "ulng.rsmobileoperationsforce"
+msgid "Does not react – quit Sail Commander"
+msgstr "Nereaguje – ukončit Sail Commander"
+
+#: ulng.rsmobiledonatefailed
+msgctxt "ulng.rsmobiledonatefailed"
+msgid "The browser could not be opened."
+msgstr "Prohlížeč se nepodařilo otevřít."
 
 #: ulng.rsmobilecopied
 msgctxt "ulng.rsmobilecopied"

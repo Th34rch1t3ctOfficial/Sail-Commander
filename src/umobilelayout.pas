@@ -59,9 +59,9 @@ implementation
 uses
   Controls, ComCtrls, ButtonPanel, StdCtrls, EditBtn, GroupedEdit, Buttons, Forms, Menus, ExtCtrls, Math, LCLType, LMessages, uGlobs, uMobile, uFilePanelSelect,
   uPixMapManager, IntfGraphics, GraphType, FPImage, uTouchFileView,
-  uOperationsManager, uFileSourceOperation, uFileSorting, uFileFunctions, uLng, KASToolBar, KASToolItems, uKASToolItemsExtended, uMobileUI, uTrash, uFileSystemFileSource, uSysFolders, uShowMsg, uMobileInput, uFileView, fMsg, fMain
+  uOperationsManager, uFileSourceOperation, uFileSorting, uFileFunctions, uLng, KASToolBar, KASToolItems, uKASToolItemsExtended, uMobileUI, uTrash, uFileSystemFileSource, uSysFolders, uShowMsg, uMobileInput, uMobileProgress, uFileView, fMsg, fMain
 {$IF DEFINED(LCLQT5)}
-  , qtwidgets, qt5
+  , qtwidgets, qtobjects, qt5
 {$ENDIF}
   ;
 
@@ -71,7 +71,7 @@ const
 
   KEYS_HEIGHT = 56;
   // The green line and the space around it
-  PROGRESS_HEIGHT = 6;
+  PROGRESS_HEIGHT = 4;
 
   // Side bar buttons from the top to the bottom
   // (the signs above the arrows are those above the panels on a desktop, from
@@ -113,10 +113,15 @@ type
   TMobileSwipe = class(TCustomControl)
   private
     FPictures: array[0..2] of TBitmap;   // Left panel, side bar, right panel
-    FOffset, FStart, FTarget: Integer;
-    FTimer, FLateTimer: TTimer;
-    procedure Take(AControl: TWinControl; ABitmap: TBitmap);
-    procedure LateTimer(Sender: TObject);
+{$IF DEFINED(LCLQT5)}
+    // The same pictures in the format of the screen, they are only copied
+    FPixmaps: array[0..2] of QPixmapH;
+{$ENDIF}
+    FOffset, FStart, FFrom, FTarget: Integer;
+    FFinishTime: QWord;
+    FTimer: TTimer;
+    procedure Take(AControl: TWinControl; AIndex: Integer);
+    procedure DrawPicture(X, AIndex: Integer);
     function GetPanelWidth: Integer;
     procedure TimerTimer(Sender: TObject);
   protected
@@ -124,6 +129,7 @@ type
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
+    procedure TakePictures;
     procedure Start;
     procedure Move(ADelta: Integer);
     procedure Finish(ASpeed: Integer);
@@ -172,8 +178,6 @@ type
     procedure ShowItems(const AItems: TTrashedItems);
   end;
 
-  TOperationButton = (obPause, obCancel);
-
   { TMobileOperationsView }
 
   {en
@@ -182,8 +186,11 @@ type
   TMobileOperationsView = class(TCustomControl)
   private
     FItems: array of TOperationsManagerItem;
+    // The operation which is being stopped and since when
+    FStopItem: TOperationsManagerItem;
+    FStopTime: QWord;
     function GetRowHeight: Integer;
-    function GetButtonRect(ARow: Integer; AButton: TOperationButton): TRect;
+    function GetRowRect(ARow: Integer): TRect;
   protected
     procedure Paint; override;
     procedure MouseUp(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
@@ -234,6 +241,9 @@ type
     FUndoBar: TMobileUndoBar;
     FOperations: TMobileOperationsDialog;
     FToolMax: Integer;
+    // All the buttons of the tool bar have the same width, so exactly
+    // the same number of them is visible before and behind the arrow
+    FToolCell: Integer;
     FToolOffset, FToolDownX, FToolStartOffset: Integer;
     FToolTracking, FToolDragged: Boolean;
     FSideBar: TMobileSideBar;
@@ -250,6 +260,8 @@ type
     function GetToolsWidth: Integer;
     procedure SortButtonClick(Sender: TObject);
     procedure SortMenuClick(Sender: TObject);
+    procedure CancelToolClick;
+    procedure LateTopClick(Data: PtrInt);
     procedure UserInput(Sender: TObject; Msg: Cardinal);
     procedure MarkButtonClick(Sender: TObject);
     procedure ViewButtonClick(Sender: TObject);
@@ -269,6 +281,7 @@ type
     procedure FormAdded(Sender: TObject; Form: TCustomForm);
     procedure FormVisibleChanging(Sender: TObject);
     procedure StartState;
+    procedure PrepareSwipe;
     procedure StateTimer(Sender: TObject);
     procedure BackButtonClick(Sender: TObject);
     procedure FormMenuClick(Sender: TObject);
@@ -287,7 +300,7 @@ var
 
 { Operations }
 
-function GetOperations: TFPList;
+function GetOperations(AStopping: Boolean = False): TFPList;
 var
   I, J: Integer;
   AItem: TOperationsManagerItem;
@@ -302,27 +315,11 @@ begin
     begin
       AItem:= AQueue.Items[J];
       if Assigned(AItem) and Assigned(AItem.Operation) and
-         not (AItem.Operation.State in [fsosStopping, fsosStopped]) then
+         (AItem.Operation.State <> fsosStopped) and
+         (AStopping or (AItem.Operation.State <> fsosStopping)) then
         Result.Add(AItem);
     end;
   end;
-end;
-
-const
-  PROGRESS_COLOR: TColor = $50AF4C; // green, RGB(76, 175, 80)
-
-procedure DrawProgress(ACanvas: TCanvas; const ARect: TRect; AProgress: Double; ABackColor, ATextColor: TColor);
-var
-  R: TRect;
-begin
-  ACanvas.Pen.Style:= psClear;
-  ACanvas.Brush.Style:= bsSolid;
-  ACanvas.Brush.Color:= BlendColor(ABackColor, ATextColor, 20);
-  ACanvas.FillRect(ARect);
-  R:= ARect;
-  R.Right:= R.Left + Round(EnsureRange(AProgress, 0, 1) * ARect.Width);
-  ACanvas.Brush.Color:= PROGRESS_COLOR;
-  ACanvas.FillRect(R);
 end;
 
 { TMobileProgressStrip }
@@ -338,8 +335,8 @@ begin
   Canvas.FillRect(ClientRect);
   if not FActive then Exit;
   H:= Max(2, MobilePx(4));
-  R:= Classes.Rect(0, (ClientHeight - H) div 2, ClientWidth, (ClientHeight - H) div 2 + H);
-  DrawProgress(Canvas, R, FProgress, ColorToRGB(clForm), ColorToRGB(clBtnText));
+  R:= Classes.Rect(0, 0, ClientWidth, H);
+  MobileDrawProgress(Canvas, R, FProgress, ColorToRGB(clForm), ColorToRGB(clBtnText));
 end;
 
 procedure TMobileProgressStrip.MouseUp(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
@@ -427,7 +424,8 @@ end;
 
 function TMobileOperationsView.GetRowHeight: Integer;
 begin
-  Result:= MobilePx(104);
+  Canvas.Font:= Font;
+  Result:= MobileOperationHeight(Canvas);
 end;
 
 function TMobileOperationsView.NeededHeight: Integer;
@@ -435,16 +433,9 @@ begin
   Result:= Max(1, Length(FItems)) * GetRowHeight;
 end;
 
-function TMobileOperationsView.GetButtonRect(ARow: Integer; AButton: TOperationButton): TRect;
-var
-  W, M: Integer;
+function TMobileOperationsView.GetRowRect(ARow: Integer): TRect;
 begin
-  M:= MobilePx(8);
-  W:= (ClientWidth - M * 3) div 2;
-  Result.Top:= ARow * GetRowHeight + MobilePx(56);
-  Result.Bottom:= Result.Top + MobilePx(40);
-  Result.Left:= M + Ord(AButton) * (W + M);
-  Result.Right:= Result.Left + W;
+  Result:= Classes.Bounds(0, ARow * GetRowHeight, ClientWidth, GetRowHeight);
 end;
 
 procedure TMobileOperationsView.UpdateItems;
@@ -452,8 +443,9 @@ var
   I: Integer;
   AList: TFPList;
 begin
-  AList:= GetOperations;
+  AList:= GetOperations(True);
   try
+    if AList.IndexOf(FStopItem) < 0 then FStopItem:= nil;
     SetLength(FItems, AList.Count);
     for I:= 0 to AList.Count - 1 do
       FItems[I]:= TOperationsManagerItem(AList[I]);
@@ -465,92 +457,89 @@ end;
 
 procedure TMobileOperationsView.Paint;
 var
-  S: String;
-  I, M, Y: Integer;
+  I: Integer;
   R: TRect;
-  AButton: TOperationButton;
-  AOperation: TFileSourceOperation;
-  ABackColor, ATextColor: TColor;
+  AList: TFPList;
+  AStopping: Int64;
 begin
-  ABackColor:= ColorToRGB(Color);
-  ATextColor:= ColorToRGB(clBtnText);
   Canvas.Brush.Style:= bsSolid;
-  Canvas.Brush.Color:= ABackColor;
+  Canvas.Brush.Color:= ColorToRGB(Color);
   Canvas.FillRect(ClientRect);
-  M:= MobilePx(8);
+  Canvas.Font:= Font;
 
-  if Length(FItems) = 0 then
-  begin
-    Canvas.Font.Color:= ATextColor;
-    Canvas.TextOut(M, M, rsMobileOperationsNone);
-    Exit;
-  end;
-
-  for I:= 0 to High(FItems) do
-  begin
-    AOperation:= FItems[I].Operation;
-    Y:= I * GetRowHeight;
-    // What and how much
-    Canvas.Brush.Style:= bsClear;
-    Canvas.Font.Color:= ATextColor;
-    Canvas.Font.Style:= [fsBold];
-    S:= AOperation.GetDescription(fsoddJob);
-    if AOperation.State in [fsosPaused, fsosPausing] then
-      S:= S + ' (' + rsMobileOperationsPaused + ')';
-    Canvas.TextOut(M, Y + M div 2, S);
-    Canvas.Font.Style:= [];
-    S:= IntToStr(Round(AOperation.Progress * 100)) + ' %';
-    Canvas.TextOut(ClientWidth - M - Canvas.TextWidth(S), Y + M div 2, S);
-    R:= Classes.Rect(M, Y + MobilePx(38), ClientWidth - M, Y + MobilePx(38) + Max(2, MobilePx(4)));
-    DrawProgress(Canvas, R, AOperation.Progress, ABackColor, ATextColor);
-    // Buttons
-    for AButton:= Low(TOperationButton) to High(TOperationButton) do
+  // Something could be finished since the last update
+  AList:= GetOperations(True);
+  try
+    if AList.Count = 0 then
     begin
-      R:= GetButtonRect(I, AButton);
-      Canvas.Brush.Style:= bsSolid;
-      Canvas.Brush.Color:= BlendColor(ABackColor, ATextColor, 12);
-      Canvas.Pen.Style:= psClear;
-      Canvas.RoundRect(R, M, M);
-      Canvas.Brush.Style:= bsClear;
-      if AButton = obCancel then
-        S:= rsMobileOperationsCancel
-      else if AOperation.State in [fsosPaused, fsosPausing] then
-        S:= rsMobileOperationsResume
-      else
-        S:= rsMobileOperationsPause;
-      Canvas.TextOut(R.Left + (R.Width - Canvas.TextWidth(S)) div 2,
-                     R.Top + (R.Height - Canvas.TextHeight(S)) div 2, S);
+      Canvas.Font.Color:= ColorToRGB(clBtnText);
+      Canvas.TextOut(MobilePx(16), MobilePx(12), rsMobileOperationsNone);
+      Exit;
     end;
+    for I:= 0 to High(FItems) do
+    begin
+      if AList.IndexOf(FItems[I]) < 0 then Continue;
+      R:= GetRowRect(I);
+      if I > 0 then
+      begin
+        Canvas.Pen.Style:= psSolid;
+        Canvas.Pen.Color:= BlendColor(Color, clBtnText, 20);
+        Canvas.Line(MobilePx(16), R.Top, ClientWidth - MobilePx(16), R.Top);
+      end;
+      AStopping:= -1;
+      if FItems[I] = FStopItem then
+        AStopping:= GetTickCount64 - FStopTime
+      else if FItems[I].Operation.State = fsosStopping then
+        AStopping:= 0;
+      MobileDrawOperation(Canvas, R, FItems[I].Operation, Color, AStopping);
+    end;
+  finally
+    AList.Free;
   end;
 end;
 
 procedure TMobileOperationsView.MouseUp(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
 var
   I: Integer;
+  R: TRect;
   AList: TFPList;
   AFound: Boolean;
-  AButton: TOperationButton;
 begin
   inherited MouseUp(Button, Shift, X, Y);
+  if Button <> mbLeft then Exit;
   for I:= 0 to High(FItems) do
-    for AButton:= Low(TOperationButton) to High(TOperationButton) do
-      if PtInRect(GetButtonRect(I, AButton), Classes.Point(X, Y)) then
-      begin
-        // The operation could be finished meanwhile
-        AList:= GetOperations;
-        try
-          AFound:= AList.IndexOf(FItems[I]) >= 0;
-        finally
-          AList.Free;
-        end;
-        if not AFound then Exit;
-        case AButton of
-          obPause: FItems[I].Operation.TogglePause;
-          obCancel: FItems[I].Operation.Stop;
-        end;
-        UpdateItems;
-        Exit;
-      end;
+  begin
+    R:= GetRowRect(I);
+    if not PtInRect(R, Classes.Point(X, Y)) then Continue;
+    // The operation could be finished meanwhile
+    AList:= GetOperations(True);
+    try
+      AFound:= AList.IndexOf(FItems[I]) >= 0;
+    finally
+      AList.Free;
+    end;
+    if not AFound then Exit;
+    if FItems[I] = FStopItem then
+    begin
+      if (GetTickCount64 - FStopTime >= STOP_TIMEOUT) and
+         (Y >= MobileOperationButton(R, obCancel).Top) then MobileForceQuit;
+    end
+    else if FItems[I].Operation.State = fsosStopping then
+    begin
+      FStopItem:= FItems[I];
+      FStopTime:= GetTickCount64;
+    end
+    else if PtInRect(MobileOperationButton(R, obPause), Classes.Point(X, Y)) then
+      FItems[I].Operation.TogglePause
+    else if PtInRect(MobileOperationButton(R, obCancel), Classes.Point(X, Y)) then
+    begin
+      FStopItem:= FItems[I];
+      FStopTime:= GetTickCount64;
+      FItems[I].Operation.Stop;
+    end;
+    UpdateItems;
+    Exit;
+  end;
 end;
 
 { TMobileOperationsDialog }
@@ -579,6 +568,7 @@ begin
 
   FView:= TMobileOperationsView.Create(FPanel);
   FView.Color:= clForm;
+  FView.DoubleBuffered:= True;
   FView.Parent:= FPanel;
 
   FClose:= TButton.Create(FPanel);
@@ -605,7 +595,7 @@ begin
   M:= MobilePx(16);
   FView.UpdateItems;
   Y:= M + MobilePx(36);
-  H:= Min(FView.NeededHeight, frmMain.ClientHeight div 2);
+  H:= Min(FView.NeededHeight, (frmMain.ClientHeight * 2) div 3);
   FView.SetBounds(0, Y, FPanel.Width, H);
   Inc(Y, H + M div 2);
   FClose.SetBounds(FPanel.Width - M - MobilePx(120), Y, MobilePx(120), MobilePx(44));
@@ -649,6 +639,8 @@ begin
   if FRestored then
   begin
     frmMain.SaveTabs;
+    // Icons of the hidden panel are read now, not during the next swipe
+    PrepareSwipe;
     Exit;
   end;
   ALeft:= Restore(frmMain.FrameLeft);
@@ -657,7 +649,17 @@ begin
   FRestored:= (ALeft and ARight) or (FRestoreCount > 50);
   FStateTimer.Enabled:= not FRestored;
   // The other panel was not shown yet, prepare it for the first swipe
-  if FRestored and MobileSwipeStart then FSwipe.Visible:= False;
+  if FRestored then PrepareSwipe;
+end;
+
+procedure TLayoutHelper.PrepareSwipe;
+begin
+  if FSwipe = nil then
+  begin
+    FSwipe:= TMobileSwipe.Create(frmMain);
+    FSwipe.Parent:= frmMain.pnlMain;
+  end;
+  if not FSwipe.Visible and frmMain.Visible then FSwipe.TakePictures;
 end;
 
 procedure MobileStateChanged;
@@ -732,7 +734,7 @@ var
   ATrashed: TTrashedItems;
 begin
   if not Assigned(FProgress) then Exit;
-  AList:= GetOperations;
+  AList:= GetOperations(True);
   try
     AProgress:= 0;
     for I:= 0 to AList.Count - 1 do
@@ -1958,6 +1960,14 @@ begin
   frmMain.Commands.Commands.ExecuteCommand(MOBILE_TOOLS[TControl(Sender).Tag], []);
 end;
 
+{en
+   Icons with a small space around them, close to the green line above them
+}
+function ToolRowHeight: Integer;
+begin
+  Result:= gToolBarIconSize + MobilePx(5);
+end;
+
 procedure TLayoutHelper.TopPanelResize(Sender: TObject);
 begin
   if FMoreButton.Width <> (gToolBarButtonSize * 5) div 8 then
@@ -1965,16 +1975,14 @@ begin
     FMoreButton.Width:= (gToolBarButtonSize * 5) div 8;
     FLessButton.Width:= FMoreButton.Width;
   end;
-  FMoreButton.Height:= gToolBarButtonSize;
-  FLessButton.Height:= gToolBarButtonSize;
+  FMoreButton.Height:= ToolRowHeight;
+  FLessButton.Height:= ToolRowHeight;
   // The form scaling makes the button bigger, keep it the same as the tool
   // bar buttons, so the tool bar is not wrapped too early
-  if (FMenuButton.Width <> gToolBarButtonSize) or (FMenuButton.Height <> gToolBarButtonSize) then
+  if (FMenuButton.Width <> gToolBarButtonSize) or (FMenuButton.Height <> ToolRowHeight) then
   begin
     FMenuButton.Width:= gToolBarButtonSize;
-    FMenuButton.Height:= gToolBarButtonSize;
-    FSortButton.Width:= gToolBarButtonSize;
-    FSortButton.Height:= gToolBarButtonSize;
+    FMenuButton.Height:= ToolRowHeight;
   end;
 end;
 
@@ -2126,42 +2134,59 @@ end;
 
 procedure TLayoutHelper.UpdateToolBarBounds;
 var
-  ABar: Integer;
-  I, AWidth, AHeight: Integer;
+  X: Integer;
+  I, ACount, ACell, AHeight, AFirst, AWidth: Integer;
 begin
   if not Assigned(FToolClip) then Exit;
-  AWidth:= 0;
-  AHeight:= gToolBarButtonSize;
+  AHeight:= ToolRowHeight;
+  ACount:= 1; // The sort button
   with frmMain.MainToolBar do
-  begin
     for I:= 0 to ButtonCount - 1 do
     begin
-      if Buttons[I].Visible then
-        Inc(AWidth, Buttons[I].Width);
-      AHeight:= Max(AHeight, Buttons[I].Height);
+      // Separators would move the icons away from the regular places
+      if (Buttons[I].ToolItem is TKASSeparatorItem) then Buttons[I].Visible:= False;
+      if Buttons[I].Visible then Inc(ACount);
     end;
-  end;
-  Inc(AWidth, FSortButton.Width);
   if FToolClip.Height <> AHeight then FToolClip.Height:= AHeight;
-  ABar:= AWidth;
-  if FToolButtons[0].Visible then Inc(AWidth, GetToolsWidth);
-  FToolMax:= Max(0, AWidth - FToolClip.ClientWidth);
-  // No button is cut at the left side when the tools are shown
-  if FToolsShown then
+  AWidth:= FToolClip.ClientWidth;
+  if AWidth <= 0 then Exit;
+  // Everything fits when it is possible, otherwise only whole buttons are visible
+  ACell:= AWidth div ACount;
+  if ACell < gToolBarIconSize + 2 then
+    ACell:= AWidth div Max(1, AWidth div (gToolBarIconSize + MobilePx(8)));
+  if ACell > gToolBarButtonSize * 2 then ACell:= gToolBarButtonSize * 2;
+  FToolCell:= ACell;
+  // Behind the arrow the last buttons are exactly at the right edge
+  FToolMax:= ACell * (ACount + Length(FToolButtons)) - AWidth;
+  if not FToolsShown then FToolMax:= Max(0, ACell * ACount - AWidth);
+  FToolMax:= Max(0, FToolMax);
+  FToolOffset:= Max(0, Min(FToolOffset, FToolMax));
+  with frmMain.MainToolBar do
+  begin
+    if (ButtonWidth <> ACell) or (ButtonHeight <> AHeight) then SetButtonSize(ACell, AHeight);
+    X:= 0;
+    for I:= 0 to ButtonCount - 1 do
+      if Buttons[I].Visible then
+      begin
+        Buttons[I].SetBounds(X, 0, ACell, AHeight);
+        Inc(X, ACell);
+      end;
+    SetBounds(-FToolOffset, 0, X, AHeight);
+  end;
+  // Just behind the last button (the binoculars)
+  FSortButton.SetBounds(X - FToolOffset, 0, ACell, AHeight);
+  for I:= Low(FToolButtons) to High(FToolButtons) do
+    FToolButtons[I].SetBounds(X + (I + 1) * ACell - FToolOffset, 0, ACell, AHeight);
+  // Nothing is cut at the left side: a button is visible whole or not at all
+  if FToolsShown and not FToolTimer.Enabled and not FToolDragged then
+  begin
+    AFirst:= (FToolOffset + ACell - 1) div ACell;
     with frmMain.MainToolBar do
       for I:= 0 to ButtonCount - 1 do
-        if Buttons[I].Visible and (Buttons[I].Width >= gToolBarButtonSize div 2) and
-           (Buttons[I].Left >= FToolMax) then
-        begin
-          FToolMax:= Buttons[I].Left;
-          Break;
-        end;
-  FToolOffset:= Max(0, Min(FToolOffset, Max(FToolMax, 0)));
-  frmMain.MainToolBar.SetBounds(-FToolOffset, 0, ABar - FSortButton.Width, AHeight);
-  // Just behind the last button (the binoculars)
-  FSortButton.SetBounds(ABar - FSortButton.Width - FToolOffset, 0, FSortButton.Width, AHeight);
-  for I:= Low(FToolButtons) to High(FToolButtons) do
-    FToolButtons[I].SetBounds(ABar + I * gToolBarButtonSize - FToolOffset, 0, gToolBarButtonSize, AHeight);
+        if Buttons[I].Visible and (Buttons[I].Left < AFirst * ACell) and
+           (Buttons[I].Left + ACell > FToolOffset) then
+          Buttons[I].Left:= FToolOffset - ACell;
+  end;
 end;
 
 procedure TLayoutHelper.ToolClipResize(Sender: TObject);
@@ -2169,10 +2194,29 @@ begin
   UpdateToolBarBounds;
 end;
 
-procedure TLayoutHelper.UserInput(Sender: TObject; Msg: Cardinal);
+procedure TLayoutHelper.CancelToolClick;
 var
   I: Integer;
+  APoint: TPoint;
   AControl: TControl;
+begin
+  // Moving the tool bar is not a click on the button under the finger
+  APoint:= frmMain.MainToolBar.ScreenToClient(Mouse.CursorPos);
+  AControl:= frmMain.MainToolBar.ControlAtPos(APoint, [capfAllowDisabled]);
+  if Assigned(AControl) then
+    AControl.ControlState:= AControl.ControlState - [csClicked];
+  FSortButton.ControlState:= FSortButton.ControlState - [csClicked];
+  for I:= Low(FToolButtons) to High(FToolButtons) do
+    FToolButtons[I].ControlState:= FToolButtons[I].ControlState - [csClicked];
+end;
+
+procedure TLayoutHelper.LateTopClick(Data: PtrInt);
+begin
+  TopSpaceClick(nil);
+end;
+
+procedure TLayoutHelper.UserInput(Sender: TObject; Msg: Cardinal);
+var
   APoint: TPoint;
 begin
 
@@ -2209,14 +2253,16 @@ begin
       begin
         if FToolTracking and FToolDragged then
         begin
-          // Moving the tool bar is not a click on the button under the finger
-          APoint:= frmMain.MainToolBar.ScreenToClient(Mouse.CursorPos);
-          AControl:= frmMain.MainToolBar.ControlAtPos(APoint, [capfAllowDisabled]);
-          if Assigned(AControl) then
-            AControl.ControlState:= AControl.ControlState - [csClicked];
-          FSortButton.ControlState:= FSortButton.ControlState - [csClicked];
-          for I:= Low(FToolButtons) to High(FToolButtons) do
-            FToolButtons[I].ControlState:= FToolButtons[I].ControlState - [csClicked];
+          CancelToolClick;
+          FToolDragged:= False;
+          UpdateToolBarBounds;
+        end
+        // The line is thin, the top of the icons below it belongs to it too
+        else if FToolTracking and FProgress.FActive and
+                (FProgress.ScreenToClient(Mouse.CursorPos).Y < MobilePx(14)) then
+        begin
+          CancelToolClick;
+          Application.QueueAsyncCall(@LateTopClick, 0);
         end;
         FToolTracking:= False;
       end;
@@ -2338,7 +2384,10 @@ begin
     end;
 
     // Main menu
-    ABitmap:= PixMapManager.GetThemeIcon('cm_options', gToolBarIconSize);
+    // The big gear with the small one, the icon has only one in the big sizes
+    ABitmap:= PixMapManager.GetThemeIcon('cm_options', 32);
+    if Assigned(ABitmap) and (ABitmap.Width <> gToolBarIconSize) then
+      ABitmap:= StretchBitmap(ABitmap, gToolBarIconSize, clNone, True);
     if Assigned(ABitmap) then
     try
       FMenuButton.Glyph.Assign(ABitmap);
@@ -2346,7 +2395,7 @@ begin
       ABitmap.Free;
     end;
     FMenuButton.Width:= gToolBarButtonSize;
-    FMenuButton.Height:= gToolBarButtonSize;
+    FMenuButton.Height:= ToolRowHeight;
 
     ABitmap:= PixMapManager.GetThemeIcon('cm_mobilesort', gToolBarIconSize);
     if Assigned(ABitmap) then
@@ -2355,8 +2404,6 @@ begin
     finally
       ABitmap.Free;
     end;
-    FSortButton.Width:= gToolBarButtonSize;
-    FSortButton.Height:= gToolBarButtonSize;
     LoadGlyph(FMoreButton, 'mobile-more', gToolBarIconSize);
     LoadGlyph(FLessButton, 'mobile-less', gToolBarIconSize);
     for I:= Low(FToolButtons) to High(FToolButtons) do
@@ -2413,11 +2460,8 @@ begin
   for I:= 0 to High(FPictures) do FPictures[I]:= TBitmap.Create;
   FTimer:= TTimer.Create(Self);
   FTimer.Enabled:= False;
-  FTimer.Interval:= 12;
+  FTimer.Interval:= 8;
   FTimer.OnTimer:= @TimerTimer;
-  FLateTimer:= TTimer.Create(Self);
-  FLateTimer.Enabled:= False;
-  FLateTimer.OnTimer:= @LateTimer;
 end;
 
 destructor TMobileSwipe.Destroy;
@@ -2425,6 +2469,10 @@ var
   I: Integer;
 begin
   for I:= 0 to High(FPictures) do FPictures[I].Free;
+{$IF DEFINED(LCLQT5)}
+  for I:= 0 to High(FPixmaps) do
+    if Assigned(FPixmaps[I]) then QPixmap_destroy(FPixmaps[I]);
+{$ENDIF}
   inherited Destroy;
 end;
 
@@ -2433,59 +2481,79 @@ begin
   Result:= ClientWidth - FPictures[1].Width;
 end;
 
-procedure TMobileSwipe.Take(AControl: TWinControl; ABitmap: TBitmap);
+procedure TMobileSwipe.Take(AControl: TWinControl; AIndex: Integer);
 begin
   if not AControl.HandleAllocated then Exit;
-  ABitmap.SetSize(AControl.Width, AControl.Height);
-  AControl.PaintTo(ABitmap.Canvas, 0, 0);
+  if (FPictures[AIndex].Width <> AControl.Width) or (FPictures[AIndex].Height <> AControl.Height) then
+    FPictures[AIndex].SetSize(AControl.Width, AControl.Height);
+  AControl.PaintTo(FPictures[AIndex].Canvas, 0, 0);
+{$IF DEFINED(LCLQT5)}
+  if FPixmaps[AIndex] = nil then FPixmaps[AIndex]:= QPixmap_create();
+  QPixmap_fromImage(FPixmaps[AIndex], TQtImage(FPictures[AIndex].Handle).Handle);
+{$ENDIF}
 end;
 
-procedure TMobileSwipe.LateTimer(Sender: TObject);
+procedure TMobileSwipe.DrawPicture(X, AIndex: Integer);
+{$IF DEFINED(LCLQT5)}
+var
+  APoint: TQtPoint;
+{$ENDIF}
 begin
-  // Icons of the hidden panel are read when it is drawn for the first time
-  FLateTimer.Interval:= FLateTimer.Interval * 3;
-  FLateTimer.Enabled:= Visible and (FLateTimer.Interval < 1000);
-  if not Visible then Exit;
-  frmMain.pnlLeft.Visible:= True;
-  frmMain.pnlRight.Visible:= True;
-  if frmMain.SelectedPanel = fpLeft then
-    Take(frmMain.pnlRight, FPictures[2])
-  else
-    Take(frmMain.pnlLeft, FPictures[0]);
-  MobileUpdatePanels;
-  Invalidate;
+  if (X >= ClientWidth) or (X + FPictures[AIndex].Width <= 0) then Exit;
+{$IF DEFINED(LCLQT5)}
+  if Assigned(FPixmaps[AIndex]) then
+  begin
+    APoint.X:= X;
+    APoint.Y:= 0;
+    QPainter_drawPixmap(TQtDeviceContext(Canvas.Handle).Widget, PQtPoint(@APoint), FPixmaps[AIndex]);
+    Exit;
+  end;
+{$ENDIF}
+  Canvas.Draw(X, 0, FPictures[AIndex]);
 end;
 
-procedure TMobileSwipe.Start;
+{en
+   All the pictures are made before the move, nothing is drawn again during it
+}
+procedure TMobileSwipe.TakePictures;
 begin
   with frmMain do
   begin
     // The hidden panel gets the same place and is drawn to the picture only
     pnlLeft.Visible:= True;
     pnlRight.Visible:= True;
-    Take(pnlLeft, FPictures[0]);
-    Take(LayoutHelper.FSideBar, FPictures[1]);
-    Take(pnlRight, FPictures[2]);
+    Take(pnlLeft, 0);
+    Take(LayoutHelper.FSideBar, 1);
+    Take(pnlRight, 2);
     MobileUpdatePanels;
+  end;
+end;
+
+procedure TMobileSwipe.Start;
+begin
+  TakePictures;
+  with frmMain do
+  begin
     Self.SetBounds(0, Min(pnlLeft.Top, pnlRight.Top), pnlMain.ClientWidth, LayoutHelper.FSideBar.Height);
     if SelectedPanel = fpLeft then FStart:= 0 else FStart:= GetPanelWidth;
   end;
   FOffset:= FStart;
+{$IF DEFINED(LCLQT5)}
+  // The pictures cover everything, otherwise Qt would draw the whole panels
+  // under them again for every frame and the move would not be smooth
+  HandleNeeded;
+  QWidget_setAttribute(TQtWidget(Handle).Widget, QtWA_OpaquePaintEvent, True);
+  QWidget_setAttribute(TQtWidget(Handle).GetContainerWidget, QtWA_OpaquePaintEvent, True);
+{$ENDIF}
   Visible:= True;
   BringToFront;
-  FLateTimer.Interval:= 60;
-  FLateTimer.Enabled:= True;
 end;
 
 procedure TMobileSwipe.Paint;
-var
-  X: Integer;
 begin
-  X:= -FOffset;
-  Canvas.Draw(X, 0, FPictures[0]);
-  Inc(X, GetPanelWidth);
-  Canvas.Draw(X, 0, FPictures[1]);
-  Canvas.Draw(X + FPictures[1].Width, 0, FPictures[2]);
+  DrawPicture(-FOffset, 0);
+  DrawPicture(GetPanelWidth - FOffset, 1);
+  DrawPicture(ClientWidth - FOffset, 2);
 end;
 
 procedure TMobileSwipe.Move(ADelta: Integer);
@@ -2495,7 +2563,8 @@ begin
   AOffset:= EnsureRange(FStart - ADelta, 0, GetPanelWidth);
   if AOffset = FOffset then Exit;
   FOffset:= AOffset;
-  Repaint;
+  // More moves of the finger are drawn as one frame
+  Invalidate;
 end;
 
 procedure TMobileSwipe.Finish(ASpeed: Integer);
@@ -2509,18 +2578,23 @@ begin
     FTarget:= GetPanelWidth - FStart
   else
     FTarget:= FStart;
+  FFrom:= FOffset;
+  FFinishTime:= GetTickCount64;
   FTimer.Enabled:= True;
 end;
 
 procedure TMobileSwipe.TimerTimer(Sender: TObject);
+const
+  DURATION = 180;
 var
-  AStep: Integer;
+  ATime: Double;
 begin
-  AStep:= (FTarget - FOffset) div 4;
-  if Abs(AStep) >= 2 then
+  // By the time, not by the number of the frames, so it is always equally fast
+  ATime:= (GetTickCount64 - FFinishTime) / DURATION;
+  if (ATime < 1) and (FFrom <> FTarget) then
   begin
-    FOffset:= FOffset + AStep;
-    Repaint;
+    FOffset:= FFrom + Round((FTarget - FFrom) * (1 - Sqr(1 - ATime) * (1 - ATime)));
+    Invalidate;
     Exit;
   end;
   FTimer.Enabled:= False;

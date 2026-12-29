@@ -229,6 +229,7 @@ begin
     begin
       if (log_start_shutdown in gLogOptions) then logWrite(rsMsgLogProgramStart + ' (' + GetCurrentUserName + '/' + GetComputerNetName + ')');
 
+      DeleteOldTempFiles;
       InitPasswordStore;
       LoadPixMapManager;
 {$IF DEFINED(DARWIN)}

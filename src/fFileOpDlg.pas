@@ -29,7 +29,7 @@ interface
 uses
   SysUtils, Classes, Controls, Forms, StdCtrls, ComCtrls, Buttons, ExtCtrls,
   KASProgressBar, uOperationsManager, uFileSourceOperation,
-  uFileSourceOperationUI, uOSForms;
+  uFileSourceOperationUI, uOSForms, uMobileProgress;
 
 type
 
@@ -86,7 +86,12 @@ type
     FUserInterface: TFileSourceOperationUI;
     FStopOperationOnClose: Boolean;
 
+    // All the content in the mobile mode
+    FMobileView: TMobileOperationControl;
+
     procedure OnUpdateTimer(Sender: TObject);
+    procedure CreateMobileView;
+    procedure MobileStop(Sender: TObject);
 
     function  AddToOpenedForms(OpManItem: TOperationsManagerItem): Boolean;
     procedure CloseDialog;
@@ -166,7 +171,7 @@ implementation
 {$R *.lfm}
 
 uses
-   dmCommonData, uLng, uDCUtils, LCLVersion, uShowMsg,
+   dmCommonData, uLng, uDCUtils, uMobile, uGlobs, LCLVersion, uShowMsg,
    fViewOperations,
    uFileSourceOperationMisc,
    uFileSourceOperationTypes,
@@ -280,6 +285,7 @@ end;
 
 procedure TfrmFileOp.FormCreate(Sender: TObject);
 begin
+  if gMobileMode then CreateMobileView;
   pbCurrent.DoubleBuffered:= True;
   pbTotal.DoubleBuffered:= True;
   Self.DoubleBuffered:= True;
@@ -297,6 +303,25 @@ begin
   Constraints.MaxHeight:= Screen.Height;
   // Workaround: TControl.InvalidatePreferredSize loop detected
   pnlButtons.Constraints.MinWidth:= Constraints.MinWidth;
+end;
+
+procedure TfrmFileOp.CreateMobileView;
+var
+  I: Integer;
+begin
+  AutoSize:= False;
+  for I:= ControlCount - 1 downto 0 do Controls[I].Visible:= False;
+  FMobileView:= TMobileOperationControl.Create(Self);
+  FMobileView.Align:= alClient;
+  FMobileView.OnStop:= @MobileStop;
+  FMobileView.Parent:= Self;
+  Canvas.Font:= Font;
+  ClientHeight:= MobileOperationHeight(Canvas);
+end;
+
+procedure TfrmFileOp.MobileStop(Sender: TObject);
+begin
+  FStopOperationOnClose:= False;
 end;
 
 function TfrmFileOp.GetFirstOperationHandle(QueueIdentifier: TOperationsManagerQueueIdentifier): TOperationHandle;
@@ -346,7 +371,7 @@ begin
 
   inherited Create(Application);
 
-  AutoSize := True;
+  AutoSize := not gMobileMode;
 
   OpManItem := OperationsManager.GetItemByHandle(OperationHandle);
   if Assigned(OpManItem) then
@@ -603,6 +628,12 @@ var
 begin
   Result := True;
   OpManItem := OperationsManager.GetItemByHandle(FOperationHandle);
+  if Assigned(OpManItem) and gMobileMode then
+  begin
+    // Without a question, the operation would wait for its answer
+    OpManItem.Operation.Stop;
+    Exit;
+  end;
   if Assigned(OpManItem) then
   begin
     if OpManItem.Queue.IsFree then
@@ -683,6 +714,15 @@ begin
     OpManItem := OperationsManager.GetItemByHandle(FOperationHandle);
   end;
 
+  if Assigned(FMobileView) then
+  begin
+    if Assigned(OpManItem) then
+      FMobileView.Operation:= OpManItem.Operation
+    else
+      FMobileView.Operation:= nil;
+    FMobileView.Invalidate;
+  end;
+
   if Assigned(OpManItem) then
   begin
     UpdateOperation(OpManItem);
@@ -708,6 +748,8 @@ end;
 
 procedure TfrmFileOp.InitializeControls(OpManItem: TOperationsManagerItem; FileOpDlgLook: TFileOpDlgLook);
 begin
+  if Assigned(FMobileView) then Exit;
+
   pnlQueue.Visible := not OpManItem.Queue.IsFree;
 
   lblFrom.Visible         := fodl_from_lbl in FileOpDlgLook;

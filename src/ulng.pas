@@ -245,7 +245,7 @@ resourcestring
   rsMobileTrashNone = 'The trash is empty';
   rsMobileMenuSettings = 'Settings';
   rsMobileMenuHelp = 'Help';
-  rsMobileMenuDonate = 'Donate';
+  rsMobileMenuDonate = 'Buy me tokens :)';
   rsMobileSettings = 'Settings';
   rsMobileSettingsAbout = 'About';
   rsMobileSettingsAboutItem = 'About/Version information';
@@ -277,6 +277,13 @@ resourcestring
   rsMobileMarkInvert = 'Invert selection';
   rsMobileEditCopy = 'Copy';
   rsMobileCopied = 'Copied';
+  rsMobileDonateFailed = 'The browser could not be opened.';
+  rsMobileOperationsFiles = 'Files: %d / %d';
+  rsMobileOperationsRemaining = '%s left';
+  rsMobileOperationsFrom = 'From:';
+  rsMobileOperationsTo = 'To:';
+  rsMobileOperationsStopping = 'Stopping…';
+  rsMobileOperationsForce = 'Does not react – quit Sail Commander';
   rsMobileHelpOffline = 'The help could not be downloaded, check the internet connection';
   rsMobileHelpLoading = 'Downloading…';
   rsMobileHelpUpdated = 'The help is up to date';

@@ -140,6 +140,10 @@ function GetTempFolder: String;
 
 { Similar to "GetTempFolder" but that we can unilaterally delete at the end when closin application}
 function GetTempFolderDeletableAtTheEnd: String;
+{en
+   Unpacked files which stayed there when the last run did not end normally
+}
+procedure DeleteOldTempFiles;
 procedure DeleteTempFolderDeletableAtTheEnd;
 
 {en
@@ -235,7 +239,7 @@ procedure NotifyPlatformCleanupResources(const context: PtrUInt); inline;
 implementation
 
 uses
-  StrUtils, uFileProcs, FileUtil, uDCUtils, DCOSUtils, DCStrUtils, uGlobs, uLng, uMobile,
+  StrUtils, uFileProcs, FileUtil, uDCUtils, DCOSUtils, DCStrUtils, uGlobs, uLng, uMobile, uSysFolders,
   fConfirmCommandLine, uLog, DCConvertEncoding, LazUTF8
   {$IF DEFINED(MSWINDOWS)}
   , Windows, Shlwapi, WinRT.Classes, uMyWindows, JwaWinNetWk,
@@ -719,9 +723,23 @@ begin
 {$ENDIF}
 end;
 
+{en
+   The system directory for temporary files is in the memory of the phone,
+   a big archive would not fit there
+}
+function GetTempBase: String;
+begin
+  Result:= GetTempDir;
+  if gMobileMode then
+  begin
+    Result:= GetAppCacheDir + PathDelim + 'tmp' + PathDelim;
+    if not mbForceDirectory(Result) then Result:= GetTempDir;
+  end;
+end;
+
 function GetTempFolder: String;
 begin
-  Result:= GetTempDir + '_dc';
+  Result:= GetTempBase + '_dc';
   if not mbDirectoryExists(Result) then
     mbCreateDir(Result);
   Result:= Result + PathDelim;
@@ -729,17 +747,27 @@ end;
 
 function GetTempFolderDeletableAtTheEnd: String;
 begin
-  Result:= GetTempDir + '_dc~~~';
+  Result:= GetTempBase + '_dc~~~';
   if not mbDirectoryExists(Result) then
     mbCreateDir(Result);
   Result:= Result + PathDelim;
+end;
+
+procedure DeleteOldTempFiles;
+var
+  ATempDir: String;
+begin
+  if not gMobileMode then Exit;
+  ATempDir:= GetAppCacheDir + PathDelim + 'tmp';
+  if mbDirectoryExists(ATempDir + PathDelim + '_dc') then DelTree(ATempDir + PathDelim + '_dc');
+  if mbDirectoryExists(ATempDir + PathDelim + '_dc~~~') then DelTree(ATempDir + PathDelim + '_dc~~~');
 end;
 
 procedure DeleteTempFolderDeletableAtTheEnd;
 var
   TempFolderName:string;
 begin
-  TempFolderName:= GetTempDir + '_dc~~~';
+  TempFolderName:= GetTempBase + '_dc~~~';
   if mbDirectoryExists(TempFolderName) then
     DelTree(TempFolderName);
 end;

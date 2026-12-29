@@ -147,7 +147,7 @@ uses
   StdCtrls, ExtCtrls, ComCtrls, Buttons, LCLType, LCLIntf, LCLProc,
   SynEditWrappedView, SynEditMouseCmds, uPixMapManager, uMobileIcons,
   Math, GraphType, IntfGraphics, FPImage, LazUTF8, Process, uGlobsPaths, uGlobs, uLng, uMobile, uEarlyConfig,
-  uShowMsg, uTouchFileView, fMain, fOptionsFrame, DateUtils, uFile, uFileView, uFileSource,
+  uShowMsg, uTouchFileView, fMain, fOptions, fOptionsFrame, LResources, ImgList, DateUtils, uFile, uFileView, uFileSource,
   uHotDir, uDCUtils, uTypes,
   uFileSystemFileSource, uSearchResultFileSource, uFindFiles, uFindThread, uFileSourceProperty
 {$IF DEFINED(LCLQT5)}
@@ -190,9 +190,18 @@ type
     HasSubmenu: Boolean;
     Data: Pointer;
     Icon: TBitmap;      // Owned by the list
+    Tree: Boolean;      // Row of a tree
+    Level: Integer;
+    Expander: (exNone, exClosed, exOpened);
   end;
 
   TMobileRowEvent = procedure(Sender: TObject; AIndex: Integer) of object;
+
+const
+  // Width of the place for the arrow of a tree
+  TREE_ARROW = 26;
+
+type
 
   { TMobileList }
 
@@ -262,10 +271,7 @@ type
     function Execute: TMenuItem;
   end;
 
-  TSettingAction = (saAbout, saHelp, saLanguage, saDateTime, saHidden, saIgnore,
-                    saFontSize, saLog, saAdvanced);
-
-  TSettingsPage = (spMain, spLanguage, spDateTime, spFontSize, spIgnore, spAdvanced);
+  TSettingsPage = (spMain, spLanguage);
 
   { TMobileSettings }
 
@@ -276,16 +282,13 @@ type
   private
     FOverlay: TMobileOverlay;
     FList: TMobileList;
-    FMemo: TMemo;
     FPage: TSettingsPage;
     FValues: TStringList;
+    FClosed: TStringList;   // Closed groups of the tree
+    FMainOffset: Integer;
     procedure Fill;
     procedure FillMain;
     procedure FillLanguage;
-    procedure FillDateTime;
-    procedure FillFontSize;
-    procedure FillIgnore;
-    procedure FillAdvanced;
     procedure ShowPage(APage: TSettingsPage);
     procedure Back;
     procedure ChoiceClick(AIndex: Integer);
@@ -535,6 +538,9 @@ begin
   FRows[Result].HasSubmenu:= False;
   FRows[Result].Data:= AData;
   FRows[Result].Icon:= nil;
+  FRows[Result].Tree:= False;
+  FRows[Result].Level:= 0;
+  FRows[Result].Expander:= exNone;
   Invalidate;
 end;
 
@@ -672,6 +678,28 @@ begin
               Canvas.Font.Style:= [fsBold]
             else
               Canvas.Font.Style:= [];
+            if Tree then
+            begin
+              // The arrow which opens and closes the group is before the icon
+              AMargin:= AMargin + Level * MobilePx(28);
+              if Expander <> exNone then
+              begin
+                ABox:= MobilePx(6);
+                ALineTop:= R.Top + AHeight div 2;
+                Canvas.Pen.Color:= AText;
+                Canvas.Pen.Width:= Max(1, MobilePx(2));
+                if Expander = exOpened then
+                  Canvas.Polyline([Classes.Point(AMargin, ALineTop - ABox div 2),
+                                   Classes.Point(AMargin + ABox, ALineTop + ABox div 2),
+                                   Classes.Point(AMargin + ABox * 2, ALineTop - ABox div 2)])
+                else
+                  Canvas.Polyline([Classes.Point(AMargin + ABox div 2, ALineTop - ABox),
+                                   Classes.Point(AMargin + ABox + ABox div 2, ALineTop),
+                                   Classes.Point(AMargin + ABox div 2, ALineTop + ABox)]);
+                Canvas.Pen.Width:= 1;
+              end;
+              AMargin:= AMargin + MobilePx(TREE_ARROW);
+            end;
             if Assigned(Icon) then
             begin
               Canvas.Draw(AMargin, R.Top + (AHeight - Icon.Height) div 2, Icon);
@@ -1557,6 +1585,8 @@ var
   MainMenuHandler: TMainMenuHandler = nil;
 
 const
+  DONATE_URL = 'https://www.buymeacoffee.com/Th34rch1t3ct';
+
   MM_DONATE = 1;
   MM_SETTINGS = 2;
   MM_THEME = 3;
@@ -1568,7 +1598,8 @@ begin
     MM_SETTINGS: MobileShowSettings;
     MM_THEME:    MobileToggleTheme;
     MM_HELP:     frmMain.Commands.cm_HelpIndex([]);
-    MM_DONATE:   ; // Prepared, does nothing yet
+    MM_DONATE:
+      if not OpenURL(DONATE_URL) then msgError(rsMobileDonateFailed + LineEnding + DONATE_URL);
   end;
 end;
 
@@ -1639,14 +1670,13 @@ end;
 { TMobileSettings }
 
 const
-  DATE_TIME_FORMATS: array[0..6] of String = (
-    'dd.mm.yy hh:nn', 'dd.mm.yyyy hh:nn', 'dd.mm.yyyy hh:nn:ss', 'd.m.yyyy hh:nn',
-    'yyyy-mm-dd hh:nn', 'yyyy-mm-dd hh:nn:ss', 'mm/dd/yy hh:nn');
-  FONT_SIZES: array[0..7] of Integer = (8, 9, 10, 11, 12, 14, 16, 18);
+  ROW_ABOUT = -1;
+  ROW_HELP = -2;
 
 constructor TMobileSettings.Create;
 begin
   FValues:= TStringList.Create;
+  FClosed:= TStringList.Create;
   FOverlay:= TMobileOverlay.CreateFor(frmMain, False);
   // Space for the display cutout
   with TPanel.Create(FOverlay) do
@@ -1665,11 +1695,6 @@ begin
   FList.Top:= MobileTopMargin;
   FList.Align:= alClient;
   FList.OnRowClick:= @RowClick;
-  FMemo:= TMemo.Create(FOverlay);
-  FMemo.Parent:= FOverlay;
-  FMemo.Align:= alClient;
-  FMemo.ScrollBars:= ssAutoVertical;
-  FMemo.Visible:= False;
   ShowPage(spMain);
   FOverlay.Show;
   FOverlay.BringToFront;
@@ -1679,26 +1704,16 @@ destructor TMobileSettings.Destroy;
 begin
   FOverlay.Free;
   FValues.Free;
+  FClosed.Free;
   inherited Destroy;
 end;
 
 procedure TMobileSettings.ShowPage(APage: TSettingsPage);
 begin
+  if FPage = spMain then FMainOffset:= FList.FOffset;
   FPage:= APage;
-  FList.FOffset:= 0;
-  // The ignore list is a text, the other pages are lists
-  if APage = spIgnore then
-  begin
-    FList.Top:= MobileTopMargin;
-    FList.Align:= alTop;
-    FList.Height:= MobilePx(48 + 66);
-    FMemo.Visible:= True;
-  end
-  else begin
-    FMemo.Visible:= False;
-    FList.Align:= alClient;
-  end;
   Fill;
+  if APage = spMain then FList.SetOffset(FMainOffset);
 end;
 
 procedure TMobileSettings.Fill;
@@ -1708,10 +1723,6 @@ begin
   case FPage of
     spMain:     FillMain;
     spLanguage: FillLanguage;
-    spDateTime: FillDateTime;
-    spFontSize: FillFontSize;
-    spIgnore:   FillIgnore;
-    spAdvanced: FillAdvanced;
   end;
 end;
 
@@ -1747,37 +1758,147 @@ begin
   end;
 end;
 
-procedure TMobileSettings.FillMain;
-
-  procedure AddItem(const ATitle, ASubtitle: String; AAction: TSettingAction);
-  begin
-    FList.Add(mrkItem, ATitle, ASubtitle, Pointer(PtrInt(Ord(AAction))));
+type
+  TEditorRow = class
+    Rec: TOptionsEditorRec;
+    Order: Integer;
   end;
 
-  procedure AddCheck(const ATitle, ASubtitle: String; AAction: TSettingAction; AChecked: Boolean);
-  var
-    AIndex: Integer;
+{en
+   Makes a small icon twice as big, the edges stay sharp (Scale2x)
+}
+procedure DoubleIcon(var AImage: TLazIntfImage);
+var
+  X, Y, W, H: Integer;
+  ABig: TLazIntfImage;
+  A, B, C, D, P: TFPColor;
+begin
+  W:= AImage.Width;
+  H:= AImage.Height;
+  ABig:= TLazIntfImage.Create(W * 2, H * 2, [riqfRGB, riqfAlpha]);
+  ABig.CreateData;
+  for Y:= 0 to H - 1 do
+    for X:= 0 to W - 1 do
+    begin
+      P:= AImage.Colors[X, Y];
+      A:= AImage.Colors[X, Max(0, Y - 1)];
+      B:= AImage.Colors[Min(W - 1, X + 1), Y];
+      C:= AImage.Colors[Max(0, X - 1), Y];
+      D:= AImage.Colors[X, Min(H - 1, Y + 1)];
+      ABig.Colors[X * 2, Y * 2]:= P;
+      ABig.Colors[X * 2 + 1, Y * 2]:= P;
+      ABig.Colors[X * 2, Y * 2 + 1]:= P;
+      ABig.Colors[X * 2 + 1, Y * 2 + 1]:= P;
+      if (C = A) and (C <> D) and (A <> B) then ABig.Colors[X * 2, Y * 2]:= A;
+      if (A = B) and (A <> C) and (B <> D) then ABig.Colors[X * 2 + 1, Y * 2]:= B;
+      if (D = C) and (D <> B) and (C <> A) then ABig.Colors[X * 2, Y * 2 + 1]:= C;
+      if (B = D) and (B <> A) and (D <> C) then ABig.Colors[X * 2 + 1, Y * 2 + 1]:= D;
+    end;
+  AImage.Free;
+  AImage:= ABig;
+end;
+
+{en
+   The icon of a page of the options, they are made only in one small size
+}
+function GetEditorIcon(AImages: TCustomImageList; AIndex, ASize: Integer): TBitmap;
+var
+  AIcon: TBitmap;
+  AImage: TLazIntfImage;
+begin
+  AIcon:= TBitmap.Create;
+  AImages.GetBitmap(AIndex, AIcon);
+  if (AIcon.Width = 0) or (ASize <= AIcon.Width) then Exit(StretchBitmap(AIcon, ASize, clNone, True));
+  AImage:= AIcon.CreateIntfImage;
+  try
+    while AImage.Width < ASize do DoubleIcon(AImage);
+    AIcon.LoadFromIntfImage(AImage);
+  finally
+    AImage.Free;
+  end;
+  Result:= StretchBitmap(AIcon, ASize, clNone, True);
+end;
+
+function CompareEditorRows(Item1, Item2: Pointer): Integer;
+var
+  A, B: TEditorRow;
+begin
+  A:= TEditorRow(Item1);
+  B:= TEditorRow(Item2);
+  if A = B then Exit(0);
+  // The same order as in the options window, the language is the first one
+  if gSortOrderOfConfigurationOptionsTree <> scoClassicLegacy then
   begin
-    AIndex:= FList.Add(mrkCheck, ATitle, ASubtitle, Pointer(PtrInt(Ord(AAction))));
-    FList.FRows[AIndex].Checked:= AChecked;
+    if A.Rec.EditorClass.ClassNameIs('TfrmOptionsLanguage') then Exit(-1);
+    if B.Rec.EditorClass.ClassNameIs('TfrmOptionsLanguage') then Exit(1);
+    Result:= UTF8CompareText(A.Rec.EditorClass.GetTitle, B.Rec.EditorClass.GetTitle);
+    if Result <> 0 then Exit;
+  end;
+  Result:= A.Order - B.Order;
+end;
+
+procedure TMobileSettings.FillMain;
+var
+  AImages: TCustomImageList;
+  AOptions: TfrmOptions;
+
+  procedure AddEditors(AList: TOptionsEditorClassList; ALevel: Integer);
+  var
+    ARows: TFPList;
+    I, AIndex: Integer;
+    ARow: TEditorRow;
+    AClosed: Boolean;
+  begin
+    ARows:= TFPList.Create;
+    try
+      for I:= 0 to AList.Count - 1 do
+      begin
+        ARow:= TEditorRow.Create;
+        ARow.Rec:= AList[I];
+        ARow.Order:= I;
+        ARows.Add(ARow);
+      end;
+      ARows.Sort(@CompareEditorRows);
+      for I:= 0 to ARows.Count - 1 do
+      begin
+        ARow:= TEditorRow(ARows[I]);
+        AIndex:= FList.Add(mrkItem, ARow.Rec.EditorClass.GetTitle, EmptyStr,
+                           Pointer(PtrInt(FValues.Count)));
+        FValues.Add(ARow.Rec.EditorClass.ClassName);
+        if ARow.Rec.EditorClass.IsEmpty then FValues.Objects[FValues.Count - 1]:= Self;
+        FList.SetIcon(AIndex, GetEditorIcon(AImages, ARow.Rec.EditorClass.GetIconIndex, MobilePx(24)));
+        AClosed:= FClosed.IndexOf(ARow.Rec.EditorClass.ClassName) >= 0;
+        with FList.FRows[AIndex] do
+        begin
+          Tree:= True;
+          Level:= ALevel;
+          if ARow.Rec.HasChildren then
+          begin
+            if AClosed then Expander:= exClosed else Expander:= exOpened;
+          end;
+        end;
+        if ARow.Rec.HasChildren and not AClosed then AddEditors(ARow.Rec.Children, ALevel + 1);
+      end;
+    finally
+      for I:= 0 to ARows.Count - 1 do TEditorRow(ARows[I]).Free;
+      ARows.Free;
+    end;
   end;
 
 begin
   FList.Add(mrkBack, '‹  ' + rsMobileSettings);
-  FList.Add(mrkSection, rsMobileSettingsAbout);
-  AddItem(rsMobileSettingsAboutItem, EmptyStr, saAbout);
-  AddItem(rsMobileMenuHelp, EmptyStr, saHelp);
+  FList.Add(mrkItem, rsMobileSettingsAboutItem, EmptyStr, Pointer(ROW_ABOUT));
+  FList.Add(mrkItem, rsMobileMenuHelp, EmptyStr, Pointer(ROW_HELP));
   FList.Add(mrkSection, rsMobileSettingsGeneral);
-  AddItem(rsMobileSettingsLanguage, GetLanguageName(gpLngDir + gPOFileName), saLanguage);
-  AddItem(rsMobileSettingsDateTime,
-          FormatDateTime(gDateTimeFormat, EncodeDate(1999, 12, 31) + EncodeTime(22, 33, 0, 0)),
-          saDateTime);
-  AddCheck(rsMobileSettingsHidden, rsMobileSettingsHiddenHint, saHidden, gShowSystemFiles);
-  AddItem(rsMobileSettingsIgnore, rsMobileSettingsIgnoreHint, saIgnore);
-  AddItem(rsMobileSettingsFontSize, IntToStr(gFonts[dcfMain].Size), saFontSize);
-  AddCheck(rsMobileSettingsLog, rsMobileSettingsLogHint, saLog, gLogFile);
-  FList.Add(mrkSection, rsMobileSettingsMore);
-  AddItem(rsMobileSettingsAllOptions, rsMobileSettingsAllOptionsHint, saAdvanced);
+  // The window of the options owns the icons
+  AOptions:= TfrmOptions.CreateNew(nil);
+  InitResourceComponent(AOptions, TForm);
+  try
+    AImages:= AOptions.OptionsEditorsImageList;
+    AddEditors(OptionsEditorClassList, 0);
+  finally
+    AOptions.Free;
+  end;
 end;
 
 procedure TMobileSettings.FillLanguage;
@@ -1809,86 +1930,12 @@ begin
   end;
 end;
 
-procedure TMobileSettings.FillDateTime;
-var
-  I, AIndex: Integer;
-begin
-  FList.Add(mrkBack, '‹  ' + rsMobileSettingsDateTime);
-  for I:= Low(DATE_TIME_FORMATS) to High(DATE_TIME_FORMATS) do
-  begin
-    AIndex:= FList.Add(mrkCheck, FormatDateTime(DATE_TIME_FORMATS[I], Now), EmptyStr,
-                       Pointer(PtrInt(FValues.Count)));
-    FList.FRows[AIndex].Checked:= (DATE_TIME_FORMATS[I] = gDateTimeFormat);
-    FValues.Add(DATE_TIME_FORMATS[I]);
-  end;
-end;
-
-procedure TMobileSettings.FillFontSize;
-var
-  I, AIndex: Integer;
-begin
-  FList.Add(mrkBack, '‹  ' + rsMobileSettingsFontSize);
-  for I:= Low(FONT_SIZES) to High(FONT_SIZES) do
-  begin
-    AIndex:= FList.Add(mrkCheck, IntToStr(FONT_SIZES[I]), EmptyStr, Pointer(PtrInt(FValues.Count)));
-    FList.FRows[AIndex].Checked:= (FONT_SIZES[I] = gFonts[dcfMain].Size);
-    FValues.Add(IntToStr(FONT_SIZES[I]));
-  end;
-end;
-
-procedure TMobileSettings.FillIgnore;
-begin
-  FList.Add(mrkBack, '‹  ' + rsMobileSettingsIgnore);
-  FList.Add(mrkItem, rsMobileSettingsIgnoreEdit, rsMobileSettingsIgnoreEditHint);
-  FList.FRows[High(FList.FRows)].Enabled:= False;
-  FMemo.Lines.Assign(glsIgnoreList);
-end;
-
-procedure TMobileSettings.FillAdvanced;
-
-  procedure AddEditors(AList: TOptionsEditorClassList; const APrefix: String);
-  var
-    I: Integer;
-    ATitle: String;
-    ARec: TOptionsEditorRec;
-  begin
-    for I:= 0 to AList.Count - 1 do
-    begin
-      ARec:= AList[I];
-      if ARec.HasChildren and (APrefix = EmptyStr) then
-        FList.Add(mrkSection, ARec.EditorClass.GetTitle);
-      // The section has the same name as its first page
-      if ARec.HasChildren and (APrefix = EmptyStr) then
-        ATitle:= rsMobileSettingsBasics
-      else
-        ATitle:= APrefix + ARec.EditorClass.GetTitle;
-      FList.Add(mrkItem, ATitle, EmptyStr, Pointer(PtrInt(FValues.Count)));
-      FValues.Add(ARec.EditorClass.ClassName);
-      if ARec.HasChildren then
-        AddEditors(ARec.Children, APrefix + '    ');
-    end;
-  end;
-
-begin
-  FList.Add(mrkBack, '‹  ' + rsMobileSettingsAllOptions);
-  AddEditors(OptionsEditorClassList, EmptyStr);
-end;
-
 procedure TMobileSettings.Back;
 begin
   if FPage = spMain then
   begin
     Application.QueueAsyncCall(@Close, 0);
     Exit;
-  end;
-  if FPage = spIgnore then
-  begin
-    // Files are hidden as soon as the list is not empty
-    glsIgnoreList.Assign(FMemo.Lines);
-    gIgnoreListFileEnabled:= Length(Trim(FMemo.Text)) > 0;
-    SaveGlobs;
-    frmMain.FrameLeft.Reload(True);
-    frmMain.FrameRight.Reload(True);
   end;
   ShowPage(spMain);
 end;
@@ -1908,18 +1955,6 @@ begin
         MobileRestart;
         Exit;
       end;
-    spDateTime:
-      begin
-        gDateTimeFormat:= AValue;
-        SaveGlobs;
-        frmMain.UpdateWindowView;
-      end;
-    spFontSize:
-      begin
-        gFonts[dcfMain].Size:= StrToInt(AValue);
-        SaveGlobs;
-        frmMain.UpdateWindowView;
-      end;
   end;
   ShowPage(spMain);
 end;
@@ -1931,6 +1966,9 @@ begin
 end;
 
 procedure TMobileSettings.RowClick(Sender: TObject; AIndex: Integer);
+var
+  AClass: String;
+  AOffset, AValue: Integer;
 begin
   if FList.FRows[AIndex].Kind = mrkBack then
   begin
@@ -1940,34 +1978,38 @@ begin
 
   if FPage <> spMain then
   begin
-    if (FPage = spAdvanced) and (FList.FRows[AIndex].Kind = mrkItem) then
-      frmMain.Commands.cm_Options([FValues[PtrInt(FList.FRows[AIndex].Data)]])
-    else if FList.FRows[AIndex].Kind = mrkCheck then
+    if FList.FRows[AIndex].Kind = mrkCheck then
       ChoiceClick(PtrInt(FList.FRows[AIndex].Data));
     Exit;
   end;
 
-  with frmMain.Commands do
-  case TSettingAction(PtrInt(FList.FRows[AIndex].Data)) of
-    saAbout:    cm_About([]);
-    saHelp:     cm_HelpIndex([]);
-    saLanguage: ShowPage(spLanguage);
-    saDateTime: ShowPage(spDateTime);
-    saFontSize: ShowPage(spFontSize);
-    saIgnore:   ShowPage(spIgnore);
-    saHidden:
+  case PtrInt(FList.FRows[AIndex].Data) of
+    ROW_ABOUT: frmMain.Commands.cm_About([]);
+    ROW_HELP:  frmMain.Commands.cm_HelpIndex([]);
+    else begin
+      AValue:= PtrInt(FList.FRows[AIndex].Data);
+      AClass:= FValues[AValue];
+      // The arrow opens and closes the group, so does the name of a group
+      // which has no page of its own
+      if (FList.FRows[AIndex].Expander <> exNone) and
+         (Assigned(FValues.Objects[AValue]) or
+          (FList.ScreenToClient(Mouse.CursorPos).X <
+           MobilePx(16 + FList.FRows[AIndex].Level * 28 + TREE_ARROW))) then
       begin
-        cm_ShowSysFiles([]);
-        SaveGlobs;
+        if FClosed.IndexOf(AClass) >= 0 then
+          FClosed.Delete(FClosed.IndexOf(AClass))
+        else
+          FClosed.Add(AClass);
+        AOffset:= FList.FOffset;
         Fill;
-      end;
-    saLog:
-      begin
-        gLogFile:= not gLogFile;
-        SaveGlobs;
-        Fill;
-      end;
-    saAdvanced: ShowPage(spAdvanced);
+        FList.SetOffset(AOffset);
+      end
+      // The change of the language needs a restart, which is done at once
+      else if AClass = 'TfrmOptionsLanguage' then
+        ShowPage(spLanguage)
+      else
+        frmMain.Commands.cm_Options([AClass]);
+    end;
   end;
 end;
 

@@ -26,6 +26,7 @@ type
   TWcxArchiveCopyInOperation = class(TArchiveCopyInOperation)
 
   private
+    FSkipped: Boolean; // Some file was left out of the archive
     FWcxArchiveFileSource: IWcxArchiveFileSource;
 
     {en
@@ -287,7 +288,7 @@ procedure TWcxArchiveCopyInOperation.MainExecute;
 
 var
   removeFiles: TFiles = nil;
-  success: Boolean;
+  success: Boolean = False;
 begin
   // 1. calc statistics
   FillAndCount( SourceFiles,
@@ -305,12 +306,18 @@ begin
   end;
 
   try
+    FSkipped:= False;
+    // Not every plugin can delete the files, they are deleted here
+    // when the whole archive is done.
+    // save SourceFiles first, it may be changed in Tar()
+    if (PackingFlags and PK_PACK_MOVE_FILES) <> 0 then
+    begin
+      removeFiles:= SourceFiles.Clone;
+      if not FTarBefore then PackingFlags:= PackingFlags - PK_PACK_MOVE_FILES;
+    end;
+
     // Put to TAR archive if needed
     if FTarBefore then begin
-      // save SourceFiles first, it may be changed in Tar()
-      if (PackingFlags and PK_PACK_MOVE_FILES) <> 0 then
-        removeFiles:= SourceFiles.Clone;
-
       if self.Tar(FWcxArchiveFileSource, success) then  // Result = True means that TarAndZip is processed by WCX or fail
         Exit;
 
@@ -322,7 +329,8 @@ begin
     success:= False;
     success:= doPack;
   finally
-    if success and Assigned(removeFiles) then
+    // What is not in the archive must not be deleted
+    if success and Assigned(removeFiles) and not FSkipped then
       DeleteFiles(removeFiles);
     removeFiles.Free;
     FreeAndNil(FFullFilesTree);
@@ -374,7 +382,10 @@ begin
           if Assigned(Header) then
           begin
             if FileExists(theFiles[I], Header) = fsoofeSkip then
+            begin
+              FSkipped:= True;
               Continue;
+            end;
           end;
         end;
 
@@ -440,6 +451,9 @@ begin
   for I:= aFiles.Count - 1 downto 0 do
   begin
     aFile:= aFiles[I];
+    // Never delete the folder with the new archive
+    if IsInPath(aFile.FullPath, FWcxArchiveFileSource.ArchiveFileName, True, True) then
+      Continue;
     if aFile.IsDirectory then
       DeleteDirectory(aFile.FullPath, False)
     else
