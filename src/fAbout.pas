@@ -76,7 +76,8 @@ implementation
 {$R *.lfm}
 
 uses
-  Clipbrd, dmHelpManager, dmCommonData, uDCVersion, uClipboard, uOSForms, uMobile, Math;
+  Clipbrd, dmHelpManager, dmCommonData, uDCVersion, uClipboard, uOSForms, uMobile, Math
+{$IF DEFINED(UNIX) AND NOT DEFINED(DARWIN) AND NOT DEFINED(HAIKU)}, uMobileOpen{$ENDIF};
 
 const
   cIndention = LineEnding + #32#32;
@@ -150,6 +151,11 @@ procedure TfrmAbout.lblHomePageAddressClick(Sender: TObject);
 var
   ErrMsg: String;
 begin
+{$IF DEFINED(UNIX) AND NOT DEFINED(DARWIN) AND NOT DEFINED(HAIKU)}
+  if gMobileMode then
+    MobileOpenURL('https://doublecmd.sourceforge.io')
+  else
+{$ENDIF}
   dmHelpMgr.HTMLHelpDatabase.ShowURL('https://doublecmd.sourceforge.io','Double Commander Web Site', ErrMsg);
 end;
 

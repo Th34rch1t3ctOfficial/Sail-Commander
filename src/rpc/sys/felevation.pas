@@ -27,15 +27,14 @@ implementation
 
 {$R *.lfm}
 
-{$IF DEFINED(MSWINDOWS)}
 uses
-  Windows, uBitmap;
-{$ENDIF}
+  uMobile, uLng, StrUtils{$IF DEFINED(MSWINDOWS)}, Windows, uBitmap{$ENDIF};
 
 type
   TElevationData = class
     FResult: TMyMsgResult;
     FTitle, FText: String;
+    FMain: Boolean;
     procedure ShowElevation;
   public
     constructor Create(const ATitle, AText: String);
@@ -56,6 +55,19 @@ end;
 
 procedure TElevationData.ShowElevation;
 begin
+  if gMobileMode then
+  begin
+    // One question for the whole operation, the main thread has no end of it
+    if msgYesNo(Format(rsMobileElevation, [Copy(FText, RPos(#10, FText) + 1, MaxInt)])) then
+      FResult:= mmrAll
+    else
+      FResult:= mmrSkipAll;
+    if FMain then
+    begin
+      if FResult = mmrAll then FResult:= mmrOK else FResult:= mmrSkip;
+    end;
+    Exit;
+  end;
   with TfrmElevation.Create(Application) do
   try
     Caption:= FTitle;
@@ -85,6 +97,7 @@ end;
 constructor TElevationData.Create(const ATitle, AText: String);
 begin
   FText:= AText;
+  FMain:= GetCurrentThreadId = MainThreadID;
   FTitle:= ATitle;
 end;
 

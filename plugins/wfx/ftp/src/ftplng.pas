@@ -26,6 +26,7 @@ resourcestring
   rsWebUnknownCertificate = 'The certificate of this server is not signed by a known authority. Connect only when you know the server. Do you want to connect?';
   rsWebChangedCertificate = 'WARNING! The certificate of this server has changed, somebody else may pretend to be your server. Do you want to connect?';
   rsWebNoCertificate = 'The server has no certificate';
+  rsPasswordFor = 'Password for %s:';
   rsWebReadOnly = 'Files can not be written to this server, it is only for reading';
 
 procedure TranslateResourceStrings;

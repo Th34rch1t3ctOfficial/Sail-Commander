@@ -216,7 +216,7 @@ end;
 function TScpSend.SendCommand(const Command: String; out Answer: String;
   Err: Boolean): Boolean;
 var
-  Ret: cint;
+  Ret, Err1: cint;
   E, Buffer: String;
 begin
   Result:= OpenChannel;
@@ -233,12 +233,16 @@ begin
         repeat
           Ret:= libssh2_channel_read_stderr(FChannel, Pointer(Buffer), TXT_BUFFER_SIZE);
         until Ret <> LIBSSH2_ERROR_EAGAIN;
+        Err1:= Ret;
         if Ret > 0 then E+= Copy(Buffer, 1, Ret);
 
         repeat
           Ret:= libssh2_channel_read(FChannel, Pointer(Buffer), TXT_BUFFER_SIZE);
         until Ret <> LIBSSH2_ERROR_EAGAIN;
         if (Ret > 0) then Answer+= Copy(Buffer, 1, Ret);
+
+        // The time is over or the connection is lost, the end never comes
+        if (Err1 < 0) or (Ret < 0) then Break;
       end;
       Result:= (libssh2_channel_get_exit_status(FChannel) = 0) and (Length(E) = 0);
       if Err and (Length(E) > 0) then PrintErrors(E);
@@ -408,6 +412,8 @@ var
 begin
   FSock.CloseSocket;
   DoStatus(False, 'Connecting to: ' + FTargetHost);
+  // A server which does not answer would block for minutes
+  FSock.ConnectionTimeout:= FTimeout;
   FSock.Connect(FTargetHost, FTargetPort);
   Result:= (FSock.LastError = 0);
   if Result then
@@ -494,6 +500,11 @@ begin
 
       //* check what authentication methods are available */
       userauthlist := libssh2_userauth_list(FSession, PAnsiChar(FUserName), Length(FUserName));
+      if (userauthlist = nil) and (libssh2_userauth_authenticated(FSession) = 0) then
+      begin
+        PrintLastError;
+        Exit(False);
+      end;
 
       DoStatus(False, 'Authentication methods: ' + userauthlist);
 

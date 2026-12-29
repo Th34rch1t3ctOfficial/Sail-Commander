@@ -118,6 +118,7 @@ type
     {en
        This event is used to wait for start and wait for unpausing.
     }
+    FSilent: Boolean;
     FPauseEvent: TSimpleEvent;
 
     {en
@@ -441,6 +442,10 @@ type
 
     property Thread: TThread read FThread;
     property Progress: Double read FProgress;
+    {en
+       Nothing is asked, the operation ends with the first problem
+    }
+    property Silent: Boolean read FSilent write FSilent;
     property ID: TFileSourceOperationType read GetID;
     property State: TFileSourceOperationState read GetState;
     property StartTime: TDateTime read FStartTime;
@@ -1195,6 +1200,8 @@ var
   bStateChanged: Boolean = False;
   OldState: TFileSourceOperationState;
 begin
+  if FSilent then Exit(DefaultCancelResponse);
+
   FStateLock.Acquire;
   try
     if FState in [fsosStopping, fsosStopped] then

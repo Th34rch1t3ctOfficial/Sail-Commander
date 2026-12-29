@@ -3,8 +3,10 @@
    -------------------------------------------------------------------------
    File system plugin: shared folders of computers in the local network
 
-   Computers are found by themselves, nothing is typed. Only folders which are
-   shared for everybody are opened, no names and passwords are used.
+   Computers are found by themselves. Folders which are shared for everybody
+   are opened at once, a name and a password are asked only when the computer
+   does not let a guest in. They are kept in memory until the program is
+   closed, they are never written anywhere.
 
      /                      computers
      /computer              its shared folders
@@ -48,6 +50,7 @@
 #define TIMEOUT 6
 #define MAX_HOSTS 64
 #define MAX_POOL 8
+#define MAX_LOGINS 16
 #define NAME_SIZE 256
 
 typedef struct {
@@ -67,7 +70,18 @@ typedef struct {
 	WIN32_FIND_DATAA *items;
 } List;
 
+typedef struct {
+	char host[NAME_SIZE];
+	char domain[NAME_SIZE];
+	char user[NAME_SIZE];
+	char password[NAME_SIZE];
+} Login;
+
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+/* Only one question at once */
+static pthread_mutex_t login_lock = PTHREAD_MUTEX_INITIALIZER;
+static Login logins[MAX_LOGINS];
+static int login_count;
 static Host hosts[MAX_HOSTS];
 static int host_count;
 static Connection *pool[MAX_POOL];
@@ -99,10 +113,7 @@ static void message(const char *english, const char *czech, const char *name)
 static void show_error(const char *name, int error)
 {
 	if (error == -EACCES || error == -EPERM || error == -ECONNREFUSED)
-		message("%s does not let anybody in without a name and a password. Allow access to the folder "
-			"for everybody on that computer.",
-			"%s nepustí nikoho bez jména a hesla. Na tom počítači je potřeba povolit přístup "
-			"ke složce všem, bez hesla.", name);
+		message("You are not allowed to open %s.", "K otevření %s chybí oprávnění.", name);
 	else if (error == -ENOENT)
 		message("%s was not found.", "%s neexistuje.", name);
 	else
@@ -320,8 +331,104 @@ static void drop(Connection *c)
 	free(c);
 }
 
+static void host_name(const char *address, char *name)
+{
+	snprintf(name, NAME_SIZE, "%s", address);
+	for (int i = 0; i < host_count; i++)
+		if (strcmp(hosts[i].address, address) == 0) snprintf(name, NAME_SIZE, "%s", hosts[i].name);
+}
+
+/* The password belongs to the name of the computer, the address can be given
+   to another one later */
+static int find_login(const char *address, Login *login)
+{
+	char name[NAME_SIZE];
+	int found = 0;
+
+	pthread_mutex_lock(&lock);
+	host_name(address, name);
+	for (int i = 0; i < login_count; i++)
+		if (strcasecmp(logins[i].host, name) == 0) {
+			if (login) *login = logins[i];
+			found = 1;
+		}
+	pthread_mutex_unlock(&lock);
+	return found;
+}
+
+static void forget_login(const char *address)
+{
+	char name[NAME_SIZE];
+
+	pthread_mutex_lock(&lock);
+	host_name(address, name);
+	for (int i = 0; i < login_count; i++)
+		if (strcasecmp(logins[i].host, name) == 0) {
+			logins[i] = logins[--login_count];
+			explicit_bzero(&logins[login_count], sizeof(Login));
+			break;
+		}
+	pthread_mutex_unlock(&lock);
+}
+
+/* Asks for a name and a password, returns 0 when it was cancelled */
+static int ask_login(const char *host, const char *address, int wrong)
+{
+	char text[1024], user[NAME_SIZE] = "";
+	const char *format;
+	char *slash;
+	Login login;
+
+	if (!request_proc) return 0;
+	memset(&login, 0, sizeof(login));
+	if (wrong && find_login(address, &login)) snprintf(user, sizeof(user), "%s", login.user);
+	memset(&login, 0, sizeof(login));
+	if (wrong)
+		format = is_czech() ? "Jméno nebo heslo nesouhlasí. Jméno na počítači %s:" :
+			"The name or the password is wrong. Your name at %s:";
+	else
+		format = is_czech() ? "Jméno na počítači %s:" : "Your name at %s:";
+	snprintf(text, sizeof(text), format, host);
+	if (!request_proc(plugin_number, RT_UserName, (char *)host, text, user, sizeof(user) - 1) || !*user) return 0;
+	snprintf(text, sizeof(text), is_czech() ? "Heslo na počítači %s:" : "Your password at %s:", host);
+	if (!request_proc(plugin_number, RT_Password, (char *)host, text, login.password, sizeof(login.password) - 1)) return 0;
+
+	/* DOMAIN\user */
+	slash = strchr(user, '\\');
+	if (slash) {
+		*slash = 0;
+		strcpy(login.domain, user);
+		strcpy(login.user, slash + 1);
+	} else
+		strcpy(login.user, user);
+
+	forget_login(address);
+	pthread_mutex_lock(&lock);
+	host_name(address, login.host);
+	if (login_count == MAX_LOGINS) memmove(logins, logins + 1, sizeof(Login) * --login_count);
+	logins[login_count++] = login;
+	/* Connections of the guest are not used anymore */
+	for (int i = 0; i < MAX_POOL; i++)
+		if (pool[i] && strcmp(pool[i]->address, address) == 0) {
+			smb2_destroy_context(pool[i]->smb2);
+			free(pool[i]);
+			pool[i] = NULL;
+		}
+	pthread_mutex_unlock(&lock);
+	explicit_bzero(&login, sizeof(login));
+	return 1;
+}
+
+static int is_refused(int error)
+{
+	return error == -EACCES || error == -EPERM || error == -ECONNREFUSED;
+}
+
 static Connection *connect_share(const char *address, const char *share, int *error)
 {
+	Login login;
+	int known = find_login(address, &login);
+
 	/* A guest first, then nobody at all */
 	for (int i = 0; i < 2; i++) {
 		Connection *c = calloc(1, sizeof(*c));
@@ -337,17 +444,23 @@ static Connection *connect_share(const char *address, const char *share, int *er
 		}
 		smb2_set_timeout(c->smb2, TIMEOUT);
 		smb2_set_security_mode(c->smb2, SMB2_NEGOTIATE_SIGNING_ENABLED);
-		if (i == 0) {
+		if (known) {
+			smb2_set_authentication(c->smb2, SMB2_SEC_NTLMSSP);
+			smb2_set_user(c->smb2, login.user);
+			smb2_set_password(c->smb2, login.password);
+			if (*login.domain) smb2_set_domain(c->smb2, login.domain);
+		} else if (i == 0) {
 			smb2_set_authentication(c->smb2, SMB2_SEC_NTLMSSP);
 			smb2_set_user(c->smb2, "guest");
 			smb2_set_password(c->smb2, "");
 		} else
 			smb2_set_authentication(c->smb2, SMB2_SEC_NONE);
-		*error = smb2_connect_share(c->smb2, address, share, i == 0 ? "guest" : NULL);
+		*error = smb2_connect_share(c->smb2, address, share, known ? login.user : i == 0 ? "guest" : NULL);
+		if (known) explicit_bzero(&login, sizeof(login));
 		if (*error == 0) return c;
 		smb2_destroy_context(c->smb2);
 		free(c);
-		if (*error == -ETIMEDOUT || *error == -EHOSTUNREACH) break;
+		if (known || *error == -ETIMEDOUT || *error == -EHOSTUNREACH) break;
 	}
 	return NULL;
 }
@@ -505,7 +618,7 @@ static int list_shares(const char *address, List *list)
 	return 0;
 }
 
-static int list_files(const char *address, const char *share, const char *path, List *list)
+static int list_files(const char *address, const char *share, const char *path, List *list, int *connected)
 {
 	int error = 0;
 
@@ -515,6 +628,7 @@ static int list_files(const char *address, const char *share, const char *path, 
 		Connection *c = take(address, share, turn, &error);
 
 		if (!c) return error ? error : -EIO;
+		*connected = 1;
 		dir = smb2_opendir(c->smb2, path);
 		if (!dir) {
 			error = -nterror_to_errno(smb2_get_nterror(c->smb2));
@@ -545,6 +659,42 @@ static int list_files(const char *address, const char *share, const char *path, 
 		give(c);
 		return 0;
 	}
+	return error;
+}
+
+static int list_path(int parts, const char *address, const char *host, const char *share, const char *path, List *list)
+{
+	int error, connected = 0, asked = 0, before = find_login(address, NULL);
+
+	for (int turn = 0; ; turn++) {
+		connected = 0;
+		error = parts == 1 ? list_shares(address, list) : list_files(address, share, path, list, &connected);
+		if (!is_refused(error)) break;
+		/* The name and the password are right, but not for this folder */
+		if (connected && find_login(address, NULL)) break;
+		if (turn == 5) break;
+
+		pthread_mutex_lock(&login_lock);
+		if (!before && !asked && find_login(address, NULL)) {
+			/* The other panel has asked meanwhile */
+			before = 1;
+		} else {
+			asked = ask_login(host, address, find_login(address, NULL));
+			if (!asked) {
+				/* Cancelled, nothing to say. A wrong password is not kept */
+				forget_login(address);
+				error = 0;
+				list->count = 0;
+				list->index = -1;
+			}
+		}
+		pthread_mutex_unlock(&login_lock);
+		if (list->index < 0) {
+			list->index = 0;
+			return 1;
+		}
+	}
+	if (is_refused(error) && !connected) forget_login(address);
 	return error;
 }
 
@@ -589,19 +739,16 @@ EXPORT HANDLE DCPCALL FsFindFirst(char *path, WIN32_FIND_DATAA *data)
 		pthread_mutex_lock(&lock);
 		for (int i = 0; i < host_count; i++) add_item(list, hosts[i].name, 1);
 		pthread_mutex_unlock(&lock);
-		if (list->count == 0)
-			message("No computer with shared folders was found in this network.%s",
-				"V této síti není žádný počítač se sdílenými složkami.%s", "");
+		/* That nothing was found is written in the empty list */
 	} else if (!host_address(host, address)) {
 		error = -EHOSTUNREACH;
-	} else if (parts == 1) {
-		error = list_shares(address, list);
-		if (error == 0 && list->count == 0)
+	} else {
+		error = list_path(parts, address, host, share, rest, list);
+		if (error == 0 && parts == 1 && list->count == 0)
 			message("%s does not share any folder.", "%s nesdílí žádnou složku.", host);
-	} else
-		error = list_files(address, share, rest, list);
+	}
 
-	if (error) show_error(parts == 1 || error == -EHOSTUNREACH ? host : share, error);
+	if (error < 0) show_error(parts == 1 || error == -EHOSTUNREACH ? host : share, error);
 	if (!FsFindNext(list, data)) {
 		FsFindClose(list);
 		return INVALID;

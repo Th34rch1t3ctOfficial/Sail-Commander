@@ -48,6 +48,10 @@ var
   gst_element_factory_make: function(const factoryname: Pgchar; const name: Pgchar): PGstElement; cdecl;
   gst_bus_timed_pop_filtered: function(bus: PGstBus; timeout: GstClockTime; types: GstMessageType): PGstMessage; cdecl;
 
+  gst_element_query_position: function(element: PGstElement; format: cint; cur: pint64): gboolean; cdecl;
+  gst_element_query_duration: function(element: PGstElement; format: cint; duration: pint64): gboolean; cdecl;
+  gst_element_seek_simple: function(element: PGstElement; format, flags: cint; seek_pos: cint64): gboolean; cdecl;
+
 function GST_Initialize: Boolean;
 function GST_Play(const FileName: String): Boolean;
 
@@ -119,6 +123,10 @@ begin
     gst_element_set_state:= SafeGetProcAddress(libgst, 'gst_element_set_state');
     gst_element_factory_make:= SafeGetProcAddress(libgst, 'gst_element_factory_make');
     gst_bus_timed_pop_filtered:= SafeGetProcAddress(libgst, 'gst_bus_timed_pop_filtered');
+
+    gst_element_query_position:= SafeGetProcAddress(libgst, 'gst_element_query_position');
+    gst_element_query_duration:= SafeGetProcAddress(libgst, 'gst_element_query_duration');
+    gst_element_seek_simple:= SafeGetProcAddress(libgst, 'gst_element_seek_simple');
 
     Result:= gst_init_check(nil, nil, @AError);
 

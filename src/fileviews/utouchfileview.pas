@@ -57,6 +57,18 @@ type
     Emblem: String;
   end;
 
+  {en
+     Where the shown folder was opened from, the arrow up leads back there
+  }
+  TOrigin = record
+    IsSearch: Boolean;
+    Page: TPlacePage;
+    Search: IFileSource;
+    SearchFile: String;
+    Source: IFileSource;
+    Path: String;
+  end;
+
   { TTouchHeader }
 
   {en
@@ -187,6 +199,10 @@ type
     FPage: TPlacePage;
     FTrash: TTrashedItems;
     FFilter: String;
+    FOrigins: array of TOrigin;
+    // The active file is shown only when it is used, a tap has its own highlight
+    FShowActive: Boolean;
+    FRenameClosed: QWord;
     // The list and the server which were shown when the application was closed
     FSavedPage: Integer;
     FSavedServer, FSavedPath: String;
@@ -209,6 +225,14 @@ type
     function AddPlace(const AName, APath: String; AKind: TPlaceKind; AIcon: TBitmap): Integer;
     procedure OpenServer(const AName, APath: String);
     procedure OpenPlace(AIndex: Integer);
+    procedure AddOrigin(AIsSearch: Boolean; APage: TPlacePage; const ASearch: IFileSource; const AFile: String);
+    function GoToOrigin: Boolean;
+    function IsPlugin(const AName: String): Boolean;
+    procedure RenameExit(Sender: TObject);
+    {en
+       The tap which only closes the edit with a name
+    }
+    function RenameJustClosed: Boolean;
     procedure ClearIcons;
     procedure LoadIcons;
     procedure DrawIcon(ACanvas: TCanvas; const ARect: TRect; AIcon: TBitmap);
@@ -253,6 +277,8 @@ type
     procedure RedrawFiles; override;
     procedure SetActiveFile(FileIndex: PtrInt; ScrollTo: Boolean; aLastTopRowIndex: PtrInt = -1); override;
     procedure ShowRenameFileEdit(var aFile: TFile; const withExt: Boolean); override;
+    procedure ChooseFile(const AFile: TDisplayFile; FolderMode: Boolean = False); override;
+    function ListInThread: Boolean; override;
     procedure UpdateRenameFileEditPosition(const withExt: Boolean); override;
     procedure UpdateInfoPanel; override;
   public
@@ -299,7 +325,9 @@ uses
   uFileSourceProperty, uFileViewWithGrid, uOrderedFileView, uMobile, uDrive,
   uOSUtils, uSysFolders, uKeyboard, uHotDir, uMasks, uMobileUI, uMobileLayout, uOSForms, fMain,
   uFileViewWorker, uThumbFileView, uFileSourceUtil, uFileSourceManager,
-  uFileSystemFileSource, uFilePanelSelect, uMobileIcons, uShowForm, uFindEx, LazUTF8, uShowMsg, uWfxPluginFileSource, uVfsFileSource, uArchiveFileSource
+  uFileSystemFileSource, uFilePanelSelect, uMobileIcons, uShowForm, uFindEx, LazUTF8, uShowMsg, uWfxPluginFileSource, uVfsFileSource, uArchiveFileSource,
+  uSearchResultFileSource, uMobileRemote, uArchiveFileSourceUtil
+  {$IF DEFINED(UNIX) AND NOT DEFINED(DARWIN) AND NOT DEFINED(HAIKU)}, uMobileOpen, uMobilePlayer{$ENDIF}
 {$IF DEFINED(UNIX)}
   , uMimeType
 {$ENDIF}
@@ -584,7 +612,14 @@ begin
   Canvas.TextOut(V.FIconColumn, ARect.Top + V.FMargin div 4, '..');
 
   // Free space
-  if V.FFreeSpaceKnown and not V.FPlacesMode then
+  if V.IsLoadingFileList and not V.FPlacesMode and V.IsPlugin(SHARES_PLUGIN) and (V.CurrentPath = PathDelim) then
+  begin
+    V.SetDetailFont(Canvas.Font);
+    Canvas.Font.Color:= ATextColor;
+    ARect:= GetButtonRect(hzParent);
+    Canvas.TextOut(V.FIconColumn, ARect.Bottom - V.FDetailHeight - V.FMargin div 2, rsMobileSharesSearch);
+  end
+  else if V.FFreeSpaceKnown and not V.FPlacesMode then
   begin
     V.SetDetailFont(Canvas.Font);
     Canvas.Font.Color:= ATextColor;
@@ -844,12 +879,21 @@ begin
 end;
 
 procedure TTouchList.MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+var
+  AClosing: Boolean;
 begin
+  AClosing:= FFileView.edtRename.Visible;
   StopKinetic;
 
   if CanSetFocus and not Focused then SetFocus;
 
-  if FFileView.IsLoadingFileList then Exit;
+  // Only the edit with a name is closed
+  if FFileView.edtRename.Visible then FFileView.edtRename.Visible:= False;
+  if FFileView.RenameJustClosed or AClosing then Exit;
+
+  if FFileView.IsLoadingFileList and not FFileView.FPlacesMode then Exit;
+
+  FFileView.FShowActive:= False;
 
   case Button of
     mbLeft:
@@ -1018,13 +1062,40 @@ begin
 end;
 
 procedure TTouchList.DrawTile(ARow: Integer; const ARect: TRect);
+
+  // The name from its beginning in two lines, the rest is replaced by dots
+  procedure SplitName(const AName: String; AWidth: Integer; out ALine1, ALine2: String);
+  var
+    I, ALast, ACut: Integer;
+  begin
+    ALine1:= AName;
+    ALine2:= EmptyStr;
+    if Canvas.TextWidth(AName) <= AWidth then Exit;
+    ALast:= UTF8Length(AName);
+    while (ALast > 1) and (Canvas.TextWidth(UTF8Copy(AName, 1, ALast)) > AWidth) do Dec(ALast);
+    // Between words when it does not make the line too short
+    ACut:= ALast;
+    for I:= ALast downto Max(1, ALast * 2 div 3) do
+      if Pos(UTF8Copy(AName, I, 1), ' _-.') > 0 then
+      begin
+        ACut:= I;
+        Break;
+      end;
+    ALine1:= Trim(UTF8Copy(AName, 1, ACut));
+    ALine2:= Trim(UTF8Copy(AName, ACut + 1, MaxInt));
+    if Canvas.TextWidth(ALine2) <= AWidth then Exit;
+    ALast:= UTF8Length(ALine2);
+    while (ALast > 1) and (Canvas.TextWidth(UTF8Copy(ALine2, 1, ALast) + '…') > AWidth) do Dec(ALast);
+    ALine2:= UTF8Copy(ALine2, 1, ALast) + '…';
+  end;
+
 var
   R: TRect;
   AIndex: PtrInt;
   ABitmap: TBitmap;
   V: TTouchFileView;
   AFile: TDisplayFile;
-  AStyle: TTextStyle;
+  ALine1, ALine2: String;
   ASize, X, Y, W, H, D: Integer;
   ATextColor, ABackColor: TColor;
 begin
@@ -1049,7 +1120,7 @@ begin
     else begin
       ABackColor:= BlendColor(ABackColor, ForeColor, 6);
     end;
-    if (AIndex = V.FActiveIndex) and V.Active and Focused then
+    if (AIndex = V.FActiveIndex) and V.FShowActive and (FPressedRow < 0) and V.Active and Focused then
       ABackColor:= BlendColor(ABackColor, ForeColor, 10);
     if (ARow = FPressedRow) then
       ABackColor:= BlendColor(ABackColor, ForeColor, 18);
@@ -1065,7 +1136,8 @@ begin
   // Picture: thumbnail or a big icon
   ASize:= V.FThumbSize;
   X:= R.Left + (R.Width - ASize) div 2;
-  Y:= R.Top + V.FMargin;
+  // Below the line with the selection circle
+  Y:= R.Top + V.FMargin * 4;
   ABitmap:= nil;
   if InRange(AFile.Tag, 0, V.FBitmapList.Count - 1) then
     ABitmap:= V.FBitmapList[AFile.Tag];
@@ -1099,7 +1171,7 @@ begin
   end;
 
   // Selection circle in the corner
-  D:= V.FMargin * 3;
+  D:= V.FMargin * 5 div 2;
   X:= R.Left + V.FMargin;
   Y:= R.Top + V.FMargin;
   Canvas.Pen.Style:= psSolid;
@@ -1120,17 +1192,12 @@ begin
   V.SetDetailFont(Canvas.Font);
   Canvas.Font.Color:= ATextColor;
   Canvas.Brush.Style:= bsClear;
-  AStyle:= Canvas.TextStyle;
-  AStyle.Alignment:= taCenter;
-  AStyle.Layout:= tlTop;
-  AStyle.SingleLine:= False;
-  AStyle.Wordbreak:= True;
-  AStyle.Clipping:= True;
-  AStyle.EndEllipsis:= True;
-  R.Top:= R.Top + V.FMargin * 2 + V.FThumbSize;
-  R.Bottom:= Min(R.Bottom - V.FMargin div 2, R.Top + V.FDetailHeight * 2);
+  R.Top:= R.Top + V.FMargin * 5 + V.FThumbSize;
   InflateRect(R, -V.FMargin div 2, 0);
-  Canvas.TextRect(R, R.Left, R.Top, AFile.FSFile.Name, AStyle);
+  SplitName(AFile.FSFile.Name, R.Width, ALine1, ALine2);
+  Canvas.TextOut(R.Left + (R.Width - Canvas.TextWidth(ALine1)) div 2, R.Top, ALine1);
+  if Length(ALine2) > 0 then
+    Canvas.TextOut(R.Left + (R.Width - Canvas.TextWidth(ALine2)) div 2, R.Top + V.FDetailHeight, ALine2);
 end;
 
 procedure TTouchList.DrawRow(ARow: Integer; const ARect: TRect);
@@ -1158,7 +1225,7 @@ begin
       ATextColor:= MarkColor;
       ABackColor:= BlendColor(ABackColor, MarkColor, 22);
     end;
-    if (AIndex = V.FActiveIndex) and V.Active and Focused then
+    if (AIndex = V.FActiveIndex) and V.FShowActive and (FPressedRow < 0) and V.Active and Focused then
       ABackColor:= BlendColor(ABackColor, ForeColor, 10);
     if (ARow = FPressedRow) then
       ABackColor:= BlendColor(ABackColor, ForeColor, 18);
@@ -1341,6 +1408,7 @@ var
   V: TTouchFileView;
   ARow, AFirst, ALast: Integer;
   AHeight, AContent: Integer;
+  AStyle: TTextStyle;
   ABackColor, ATextColor: TColor;
 begin
   V:= FFileView;
@@ -1354,7 +1422,11 @@ begin
   if (GetRowCount = 0) or (V.ItemHeight <= 0) then
   begin
     // Explain why the list is empty
-    if V.IsLoadingFileList then
+    if V.IsPlugin(SHARES_PLUGIN) and (V.CurrentPath = PathDelim) then
+    begin
+      if V.IsLoadingFileList then S:= rsMobileSharesSearch else S:= rsMobileSharesNone;
+    end
+    else if V.IsLoadingFileList then
       S:= rsMsgLoadingFileList
     else begin
       S:= rsMsgNoFiles;
@@ -1362,7 +1434,13 @@ begin
     V.SetDetailFont(Canvas.Font);
     Canvas.Font.Color:= BlendColor(ABackColor, ATextColor, 60);
     Canvas.Brush.Style:= bsClear;
-    Canvas.TextOut((ClientWidth - Canvas.TextWidth(S)) div 2, V.ItemHeight div 2, S);
+    AStyle:= Canvas.TextStyle;
+    AStyle.Alignment:= taCenter;
+    AStyle.Layout:= tlTop;
+    AStyle.SingleLine:= False;
+    AStyle.Wordbreak:= True;
+    ARect:= Classes.Rect(V.FMargin * 2, V.ItemHeight div 2, ClientWidth - V.FMargin * 2, ClientHeight);
+    Canvas.TextRect(ARect, ARect.Left, ARect.Top, S, AStyle);
     Exit;
   end;
 
@@ -1409,6 +1487,8 @@ begin
   FList.DetachMouseHandlers;
 
   FHeader:= TTouchHeader.Create(Self, Self);
+
+  edtRename.OnExit:= @RenameExit;
 
   FColumns:= 1;
   FBitmapList:= TBitmapList.Create(True);
@@ -1669,7 +1749,7 @@ begin
   // Computers in the local network
   if gWFXPlugins.FindFirstEnabledByName(SHARES_PLUGIN) >= 0 then
     Add(rsMobilePlaceShares, EmptyStr, pkShares,
-        PixMapManager.GetThemeIcon('network-wired', gIconsSize), False);
+        BigIcon('cm_mapnetworkdrive'), False);
 
   // Servers
   if gWFXPlugins.FindFirstEnabledByName(FTP_PLUGIN) >= 0 then
@@ -1711,7 +1791,9 @@ end;
 
 procedure TTouchFileView.ShowPage(APage: TPlacePage);
 begin
-  if IsLoadingFileList or (FPlacesMode and (FPage = APage)) then Exit;
+  // Searching in the network can take long, nobody has to wait for it
+  if (IsLoadingFileList and not FileSource.IsClass(TWfxPluginFileSource)) or
+     (FPlacesMode and (FPage = APage)) then Exit;
   FPage:= APage;
   FFilter:= EmptyStr;
 
@@ -1802,9 +1884,104 @@ begin
   FSavedPage:= 0;
 end;
 
+procedure TTouchFileView.AddOrigin(AIsSearch: Boolean; APage: TPlacePage;
+  const ASearch: IFileSource; const AFile: String);
+var
+  I: Integer;
+begin
+  I:= Length(FOrigins);
+  SetLength(FOrigins, I + 1);
+  with FOrigins[I] do
+  begin
+    IsSearch:= AIsSearch;
+    Page:= APage;
+    Search:= ASearch;
+    SearchFile:= AFile;
+    Source:= FileSource;
+    Path:= CurrentPath;
+  end;
+end;
+
+function TTouchFileView.GoToOrigin: Boolean;
+var
+  I: Integer;
+  AOrigin: TOrigin;
+begin
+  I:= High(FOrigins);
+  Result:= (I >= 0) and FileSource.Equals(FOrigins[I].Source) and (CurrentPath = FOrigins[I].Path);
+  if not Result then Exit;
+  AOrigin:= FOrigins[I];
+  SetLength(FOrigins, I);
+  if not AOrigin.IsSearch then
+  begin
+    ShowPage(AOrigin.Page);
+    Exit;
+  end;
+  for I:= History.Count - 1 downto 0 do
+    if History.FileSource[I].Equals(AOrigin.Search) then
+    begin
+      GoToHistoryIndex(I, History.PathsCount[I] - 1);
+      Break;
+    end;
+  if not FileSource.Equals(AOrigin.Search) then
+    AddFileSource(AOrigin.Search, AOrigin.Search.GetRootDir);
+  FlatView:= True;
+  Reload;
+  SetActiveFile(AOrigin.SearchFile);
+end;
+
+function TTouchFileView.IsPlugin(const AName: String): Boolean;
+begin
+  Result:= (FileSourcesCount > 0) and FileSource.IsClass(TWfxPluginFileSource) and
+           (FileSource.CurrentAddress = 'wfx://' + AName);
+end;
+
+function TTouchFileView.ListInThread: Boolean;
+begin
+  // The search for computers does not ask anything, unlike the other lists
+  // of plugins, and nobody has to wait for it
+  Result:= inherited ListInThread or (IsPlugin(SHARES_PLUGIN) and (CurrentPath = PathDelim));
+end;
+
+procedure TTouchFileView.ChooseFile(const AFile: TDisplayFile; FolderMode: Boolean);
+var
+  AName: String;
+  ASource: IFileSource;
+begin
+  if (AFile = nil) or (FileSourcesCount = 0) or IsLoadingFileList then Exit;
+  ASource:= FileSource;
+  AName:= AFile.FSFile.FullPath;
+  inherited ChooseFile(AFile, FolderMode);
+  // The arrow up leads back to the found files
+  if ASource.IsClass(TSearchResultFileSource) and not ASource.Equals(FileSource) then
+  begin
+    SetLength(FOrigins, 0);
+    AddOrigin(True, ppPlaces, ASource, AName);
+  end;
+end;
+
+procedure TTouchFileView.RenameExit(Sender: TObject);
+begin
+  FRenameClosed:= GetTickCount64;
+  edtRenameExit(Sender);
+end;
+
+function TTouchFileView.RenameJustClosed: Boolean;
+begin
+  Result:= (FRenameClosed > 0) and (GetTickCount64 - FRenameClosed < 300);
+  FRenameClosed:= 0;
+end;
+
 procedure TTouchFileView.OpenPlace(AIndex: Integer);
+var
+  APage: TPlacePage;
+  AKind: TPlaceKind;
 begin
   if (AIndex < 0) or (AIndex > High(FPlaces)) then Exit;
+
+  APage:= FPage;
+  AKind:= FPlaces[AIndex].Kind;
+  if AKind in [pkFolder, pkBookmark, pkNetwork, pkShares] then SetLength(FOrigins, 0);
 
   case FPlaces[AIndex].Kind of
     pkBookmarks:
@@ -1822,9 +1999,13 @@ begin
     pkShares:
       OpenServer(SHARES_PLUGIN, PathDelim);
   end;
+  if (AKind in [pkFolder, pkBookmark, pkNetwork, pkShares]) and not FPlacesMode then
+    AddOrigin(False, APage, nil, EmptyStr);
 end;
 
 procedure TTouchFileView.ChangePathToParent(AllowChangingFileSource: Boolean);
+var
+  APath: String;
 begin
   if FPlacesMode then
   begin
@@ -1832,12 +2013,18 @@ begin
     Exit;
   end;
 
-  // There is a list of places above the root directory
-  if TFileSystemFileSource.ClassNameIs(FileSource.ClassName) and
-     FileSource.IsPathAtRoot(CurrentPath) then
+  if GoToOrigin then Exit;
+
+  // There is a list of places above the root directory and above the servers
+  if (TFileSystemFileSource.ClassNameIs(FileSource.ClassName) or
+      FileSource.IsClass(TWfxPluginFileSource)) and FileSource.IsPathAtRoot(CurrentPath) then
     ShowPlaces
   else begin
+    APath:= CurrentPath;
     inherited ChangePathToParent(AllowChangingFileSource);
+    // The server does not answer anymore, back to the list of servers
+    if (CurrentPath = APath) and FileSource.IsClass(TWfxPluginFileSource) and
+       not FileSource.IsPathAtRoot(APath) then CurrentPath:= PathDelim;
   end;
 end;
 
@@ -1971,7 +2158,7 @@ begin
   FColumns:= Max(3, AWidth div MobilePx(120));
   FTileWidth:= AWidth div FColumns;
   FThumbSize:= Max(16, FTileWidth - FMargin * 3);
-  FRowHeight:= FThumbSize + FMargin * 3 + FDetailHeight * 2 + FMargin div 2;
+  FRowHeight:= FThumbSize + FMargin * 6 + FDetailHeight * 2 + FMargin div 2;
 end;
 
 procedure TTouchFileView.SetGridMode(AValue: Boolean);
@@ -2105,9 +2292,22 @@ begin
     // Text files are opened by the editor of Double Commander
     frmMain.Commands.cm_Edit([]);
   end
-  else
+  else if FileSource.IsClass(TWfxPluginFileSource) and (CurrentPath <> PathDelim) and
+          not (AFile.FSFile.IsDirectory or AFile.FSFile.IsLinkToDirectory) and
+          (IsPlugin(FTP_PLUGIN) or IsPlugin(SHARES_PLUGIN)) and
+          not FileIsArchive(AFile.FSFile.Name) then
+    // The file is downloaded in the background
+    MobileOpenRemote(FileSource, AFile.FSFile)
+  else begin
+{$IF DEFINED(UNIX) AND NOT DEFINED(DARWIN) AND NOT DEFINED(HAIKU)}
+    // A sound is played at once, without waiting for another application
+    if (fspDirectAccess in FileSource.Properties) and not AFile.FSFile.IsDirectory and
+       StrBegins(MobileFileType(AFile.FSFile.FullPath), 'audio/') and
+       MobilePlay(AFile.FSFile.FullPath) then Exit;
+{$ENDIF}
     // Other applications are in the menu of a long press
     ChooseFile(AFile);
+  end;
 end;
 
 {en
@@ -2188,15 +2388,40 @@ begin
   if IsLoadingFileList then Exit;
 
   ABackground:= not IsFileIndexInRange(AIndex);
-  if not ABackground then SetActiveFile(AIndex, False);
 
   P:= FList.ClientToScreen(APoint);
+  // A saved connection is not a file
+  if IsPlugin(FTP_PLUGIN) and (CurrentPath = PathDelim) then
+  begin
+    if ABackground or (Copy(FFiles[AIndex].FSFile.Name, 1, 1) = '<') then Exit;
+    SetActiveFile(AIndex, False);
+    FShowActive:= True;
+    if MobileServerItemMenu(FileSource, FFiles[AIndex].FSFile, P.X, P.Y) then Reload(True);
+    FShowActive:= False;
+    FList.Invalidate;
+    Exit;
+  end;
+
+  if not ABackground then
+  begin
+    SetActiveFile(AIndex, False);
+    FShowActive:= True;
+  end;
+
   MobileHookPopupMenus;
   frmMain.Commands.DoContextMenu(Self, P.X, P.Y, ABackground);
 end;
 
 procedure TTouchFileView.HeaderClick(AZone: THeaderZone);
 begin
+  if edtRename.Visible then
+  begin
+    if FList.CanSetFocus then FList.SetFocus;
+    edtRename.Visible:= False;
+    FRenameClosed:= 0;
+    Exit;
+  end;
+  if RenameJustClosed then Exit;
   if FList.CanSetFocus then FList.SetFocus;
 
   if FPlacesMode then
@@ -2231,7 +2456,11 @@ begin
       // Device memory, memory cards and favorites
       ShowPlaces;
     hzRefresh:
-      frmMain.Commands.cm_Refresh([]);
+      begin
+        frmMain.Commands.cm_Refresh([]);
+        FHeader.Invalidate;
+        FList.Invalidate;
+      end;
   end;
 end;
 
@@ -2241,6 +2470,12 @@ begin
   inherited AfterChangePath;
 
   HidePlaces;
+
+  FShowActive:= False;
+  // Left by another way than by the arrow up
+  while (Length(FOrigins) > 0) and FileSource.Equals(FOrigins[High(FOrigins)].Source) and
+        not StrBegins(CurrentPath, FOrigins[High(FOrigins)].Path) do
+    SetLength(FOrigins, High(FOrigins));
 
   if not IsLoadingFileList then
   begin
@@ -2325,6 +2560,7 @@ var
   APage: Integer;
 begin
   APage:= Max(1, FList.ClientHeight div Max(1, FRowHeight) - 1);
+  if Key in [VK_UP, VK_DOWN, VK_PRIOR, VK_NEXT, VK_HOME, VK_END] then FShowActive:= True;
 
   case Key of
     VK_UP:

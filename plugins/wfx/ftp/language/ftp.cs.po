@@ -213,6 +213,10 @@ msgstr "POZOR! Certifikát tohoto serveru se změnil, za server se může někdo
 msgid "The server has no certificate"
 msgstr "Server nemá žádný certifikát"
 
+#: ftplng.rspasswordfor
+msgid "Password for %s:"
+msgstr "Heslo k připojení %s:"
+
 #: ftplng.rswebreadonly
 msgid "Files can not be written to this server, it is only for reading"
 msgstr "Na tento server nejde zapisovat, je jen pro čtení"

@@ -12348,6 +12348,81 @@ msgctxt "ulng.rsmobiledonatefailed"
 msgid "The browser could not be opened."
 msgstr ""
 
+#: ulng.rsmobilesharessearch
+msgctxt "ulng.rsmobilesharessearch"
+msgid "Looking for shared folders..."
+msgstr ""
+
+#: ulng.rsmobilesharesnone
+msgctxt "ulng.rsmobilesharesnone"
+msgid "There is no computer with shared folders in this network."
+msgstr ""
+
+#: ulng.rsmobileserveredit
+msgctxt "ulng.rsmobileserveredit"
+msgid "Edit"
+msgstr ""
+
+#: ulng.rsmobileserverdelete
+msgctxt "ulng.rsmobileserverdelete"
+msgid "Remove"
+msgstr ""
+
+#: ulng.rsmobileserverdeleteask
+msgctxt "ulng.rsmobileserverdeleteask"
+msgid "Remove the connection \"%s\"?"
+msgstr ""
+
+#: ulng.rsmobiletrashunknownplace
+msgctxt "ulng.rsmobiletrashunknownplace"
+msgid "It is not known where this item was, so it can not be restored."
+msgstr ""
+
+#: ulng.rsmobileconnecting
+msgctxt "ulng.rsmobileconnecting"
+msgid "Connecting to \"%s\"..."
+msgstr ""
+
+#: ulng.rsmobileuploaded
+msgctxt "ulng.rsmobileuploaded"
+msgid "The file was uploaded to the server"
+msgstr ""
+
+#: ulng.rsmobileuploadfailed
+msgctxt "ulng.rsmobileuploadfailed"
+msgid "The file could not be uploaded to the server. The changes are still in the opened file, save it once more to try it again."
+msgstr ""
+
+#: ulng.rsmobileuploadask
+msgctxt "ulng.rsmobileuploadask"
+msgid "The file \"%s\" was changed. Upload it to the server?"
+msgstr ""
+
+#: ulng.rsmobileservernotfile
+msgctxt "ulng.rsmobileservernotfile"
+msgid "A saved connection is not a file. Tap it to connect."
+msgstr ""
+
+#: ulng.rsmobileservernotarget
+msgctxt "ulng.rsmobileservernotarget"
+msgid "Open a connection in the other panel first."
+msgstr ""
+
+#: ulng.rsmobileelevation
+msgctxt "ulng.rsmobileelevation"
+msgid "It belongs to the system, administrator permission is needed:\n%s\n\nThe system will ask for your PIN or password."
+msgstr ""
+
+#: ulng.rsmobileplayerclose
+msgctxt "ulng.rsmobileplayerclose"
+msgid "Close"
+msgstr ""
+
+#: ulng.rsmobileplayeropen
+msgctxt "ulng.rsmobileplayeropen"
+msgid "Open in application"
+msgstr ""
+
 #: ulng.rsmobilecopied
 msgctxt "ulng.rsmobilecopied"
 msgid "Copied"
@@ -12355,7 +12430,7 @@ msgstr ""
 
 #: ulng.rsmobileplacenetwork
 msgctxt "ulng.rsmobileplacenetwork"
-msgid "Servers (FTP, SFTP)"
+msgid "Connections"
 msgstr ""
 
 #: ulng.rsmobileplaceroot

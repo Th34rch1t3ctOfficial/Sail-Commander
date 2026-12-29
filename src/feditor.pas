@@ -36,7 +36,7 @@ interface
 
 uses
   SysUtils, Classes, Controls, Forms, ActnList, Menus, SynEdit, StdCtrls, LMessages,
-  ComCtrls, SynEditSearch, SynEditHighlighter, uDebug, uOSForms, uShowForm, types, Graphics,
+  ComCtrls, SynEditSearch, SynEditHighlighter, uDebug, uOSForms, uShowForm, uMobile, types, Graphics,
   KASComCtrls, uFormCommands, uHotkeyManager, LCLVersion, SynPluginMultiCaret, fEditSearch;
 
 const
@@ -1099,7 +1099,8 @@ begin
     actFileSaveAs.Execute
   else
   begin
-    SaveFile(FileName);
+    if SaveFile(FileName) and gMobileMode and (FWaitData is TEditorWaitData) then
+      TEditorWaitData(FWaitData).Upload(Self);
     UpdateStatus;
   end;
 end;

@@ -208,6 +208,10 @@ msgstr ""
 msgid "The server has no certificate"
 msgstr ""
 
+#: ftplng.rspasswordfor
+msgid "Password for %s:"
+msgstr ""
+
 #: ftplng.rswebreadonly
 msgid "Files can not be written to this server, it is only for reading"
 msgstr ""

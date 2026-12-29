@@ -283,12 +283,14 @@ begin
   end;
 end;
 
-function ShowPasswordDialog(out Password: String): Boolean;
+function ShowPasswordDialog(const ConnectionName: String; out Password: String): Boolean;
 var
+  AText: UnicodeString;
   APassword: UnicodeString;
 begin
   SetLength(APassword, MAX_PATH); APassword[1] := #0;
-  Result := RequestProc(PluginNumber, RT_Password, nil, nil, PWideChar(APassword), MAX_PATH);
+  AText := CeUtf8ToUtf16(Format(rsPasswordFor, [ConnectionName]));
+  Result := RequestProc(PluginNumber, RT_Password, nil, PWideChar(AText), PWideChar(APassword), MAX_PATH);
   if Result then
     Password := UTF16ToUTF8(PWideChar(APassword)) // truncate to #0
   else
@@ -404,7 +406,7 @@ begin
           APassword:= Connection.Password
         else if Length(Connection.CachedPassword) > 0 then
           APassword:= Connection.CachedPassword
-        else if not ShowPasswordDialog(APassword) then
+        else if not ShowPasswordDialog(IfThen(ConnectionName = cQuickConnection, Connection.Host, ConnectionName), APassword) then
         begin
           FreeAndNil(FtpSend);
           Exit;
@@ -1115,6 +1117,7 @@ end;
 
 function FsExtractCustomIconW(RemoteName: PWideChar; ExtractFlags: Integer; TheIcon: PWfxIcon): Integer; dcpcall; export;
 var
+  Index: Integer;
   asRemoteName: String;
 begin
   Result:= FS_ICON_USEDEFAULT;
@@ -1131,6 +1134,22 @@ begin
         StrPCopy(RemoteName, 'list-add')
       else if asRemoteName = cQuickConnection then
         StrPCopy(RemoteName, 'view-file');
+    end
+    else begin
+      // The picture tells the kind of the connection
+      Index:= ConnectionList.IndexOf(asRemoteName);
+      if Index < 0 then Exit;
+      Result:= FS_ICON_EXTRACTED;
+      TheIcon^.Format:= FS_ICON_FORMAT_FILE;
+      with TConnection(ConnectionList.Objects[Index]) do
+      begin
+        if Web = 2 then
+          StrPCopy(RemoteName, 'mobile-web')
+        else if OpenSSH or (Web > 0) then
+          StrPCopy(RemoteName, 'drive-virtual')
+        else
+          StrPCopy(RemoteName, 'mobile-ftp');
+      end;
     end;
   end;
 end;

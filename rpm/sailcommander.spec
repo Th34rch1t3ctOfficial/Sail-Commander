@@ -64,4 +64,5 @@ install/sailfish/install.sh %{buildroot} %{_libdir}
 %{_bindir}/%{name}
 %{_libdir}/%{name}
 %{_datadir}/applications/%{name}.desktop
+%{_datadir}/polkit-1/actions/org.sailcommander.root.policy
 %{_datadir}/icons/hicolor/*/apps/%{name}.png

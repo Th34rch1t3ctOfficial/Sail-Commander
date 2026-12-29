@@ -13,3 +13,19 @@ Maintainer=Karbantartó
 Source=Forrás
 Summary=Összefoglaló
 Description=Leírás
+
+[CZ]
+Package=Balíček
+Version=Verze
+Section=Sekce
+Priority=Priorita
+Architecture=Architektura
+Depends=Závisí na
+Recommends=Doporučuje
+Suggests=Navrhuje
+Conflicts=Je v konfliktu s
+Installed-Size=Velikost po instalaci
+Maintainer=Správce
+Source=Zdroj
+Summary=Shrnutí
+Description=Popis

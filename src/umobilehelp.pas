@@ -30,7 +30,7 @@ implementation
 uses
   Classes, SysUtils, Controls, Forms, Graphics, StdCtrls, LCLType, Types, Math, StrUtils, Clipbrd,
   LazUTF8, qt5, qtobjects, DCOSUtils, DCStrUtils, DCClassesUtf8, uGlobs, uGlobsPaths, uLng, uFileProcs, uPixMapManager,
-  uGraphics, uMobile, uMobileUI, uMobileTools;
+  uGraphics, uMobile, uMobileUI, uMobileTools{$IF DEFINED(UNIX) AND NOT DEFINED(DARWIN) AND NOT DEFINED(HAIKU)}, uMobileOpen{$ENDIF};
 
 const
   HELP_URL = 'https://doublecmd.github.io/doc/';
@@ -449,7 +449,9 @@ begin
     APlace.Page:= ResolveLink(FPlace.Page, APlace.Page);
   if not IsPage(APlace.Page) then
   begin
-    // No other application is opened from the help
+{$IF DEFINED(UNIX) AND NOT DEFINED(DARWIN) AND NOT DEFINED(HAIKU)}
+    if (Pos('://', ALink) > 0) and MobileOpenURL(ALink) then Exit;
+{$ENDIF}
     Clipbrd.Clipboard.AsText:= ALink;
     MobileShowToastOn(TForm(Owner), rsMobileHelpLinkCopied);
     Exit;

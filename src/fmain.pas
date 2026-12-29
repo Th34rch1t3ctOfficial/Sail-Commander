@@ -983,7 +983,7 @@ uses
   uVfsModule, fViewOperations, uMultiListFileSource,
   uFileSourceOperationTypes, uFileSourceCopyOperation, uFileSourceMoveOperation,
   uFileSourceProperty, uFileSourceExecuteOperation, uArchiveFileSource, uThumbFileView,
-  uTouchFileView, uMobile, uMobileLayout, uMobileUI, {$IF DEFINED(UNIX) AND NOT DEFINED(DARWIN) AND NOT DEFINED(HAIKU)}uMobileOpen,{$ENDIF}
+  uTouchFileView, uMobile, uMobileLayout, uMobileUI, uMobileRemote, {$IF DEFINED(UNIX) AND NOT DEFINED(DARWIN) AND NOT DEFINED(HAIKU)}uMobileOpen,{$ENDIF}
   uShellExecute, fSymLink, fHardLink, uExceptions, uUniqueInstance, Clipbrd, ShellCtrls,
   uFileSourceOperationOptionsUI, uDebug, uHotkeyManager, uFileSourceUtil, uTempFileSystemFileSource,
   Laz2_XMLRead, DCOSUtils, DCStrUtils, fOptions, fOptionsFrame, fOptionsToolbar, uClassesEx,
@@ -7533,6 +7533,7 @@ begin
     FrameLeft.ReloadIfNeeded;
   if Assigned(FrameRight) then
     FrameRight.ReloadIfNeeded;
+  if gMobileMode then MobileCheckRemote;
 end;
 
 procedure TfrmMain.AppDeActivate(Sender: TObject);

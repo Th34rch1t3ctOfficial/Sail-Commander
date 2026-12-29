@@ -167,7 +167,7 @@ begin
       IDX_VERSION:    Value := FileInfoCache.version;
       IDX_RELEASE:    Value := FileInfoCache.release;
       IDX_DISTRIBUTION: Value := FileInfoCache.distribution;
-      IDX_VENDER:     Value := FileInfoCache.version;
+      IDX_VENDER:     Value := FileInfoCache.vendor;
       IDX_LICENSE:    Value := FileInfoCache.license;
       IDX_PACKAGER:   Value := FileInfoCache.packager;
       IDX_GROUP:      Value := FileInfoCache.group;

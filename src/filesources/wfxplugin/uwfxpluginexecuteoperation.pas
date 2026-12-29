@@ -40,7 +40,7 @@ type
 implementation
 
 uses
-  Forms, WfxPlugin;
+  Forms, WfxPlugin, uMobile, uMobileConnect;
 
 constructor TWfxPluginExecuteOperation.Create(
                 aTargetFileSource: IFileSource;
@@ -62,13 +62,21 @@ procedure TWfxPluginExecuteOperation.MainExecute;
 var
   RemoteName: String;
   iResult: LongInt;
+  AName: String;
 begin
     if Pos('quote ', Verb) = 1 then
       RemoteName:= CurrentPath
     else begin
       RemoteName:= AbsolutePath;
     end;
-    iResult:= FWfxPluginFileSource.WfxModule.WfxExecuteFile(Application.MainForm.Tag, RemoteName, Verb);
+    AName:= ExecutableFile.Name;
+    // The window must not wait for a server which does not answer
+    if gMobileMode and (Verb = 'open') and (CurrentPath = PathDelim) and
+       (Length(AName) > 0) and (AName[1] <> '<') and
+       (FWfxPluginFileSource.CurrentAddress = 'wfx://FTP') then
+      iResult:= MobileConnect(FWfxPluginFileSource.WfxModule, AName, RemoteName)
+    else
+      iResult:= FWfxPluginFileSource.WfxModule.WfxExecuteFile(Application.MainForm.Tag, RemoteName, Verb);
     case iResult of
     FS_EXEC_OK:
       FExecuteOperationResult:= fseorSuccess;

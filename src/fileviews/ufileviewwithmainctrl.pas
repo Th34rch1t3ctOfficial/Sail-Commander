@@ -116,7 +116,9 @@ type
     procedure StartDraggingExternal(AFile: TDisplayFile; X, Y: Integer);
 
     procedure edtRenameEnter(Sender: TObject);
+  protected
     procedure edtRenameExit(Sender: TObject);
+  private
     procedure edtRenameButtonClick(Sender: TObject);
     procedure edtRenameMouseDown(Sender: TObject; Button: TMouseButton;Shift: TShiftState; X, Y: Integer);
 

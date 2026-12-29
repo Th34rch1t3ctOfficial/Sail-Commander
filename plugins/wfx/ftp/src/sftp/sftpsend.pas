@@ -68,7 +68,7 @@ type
 implementation
 
 uses
-  LazUTF8, DCBasicTypes, DCDateTimeUtils, DCStrUtils, DCOSUtils, CTypes,
+  LConvEncoding, LazUTF8, DCBasicTypes, DCDateTimeUtils, DCStrUtils, DCOSUtils, CTypes,
   DCClassesUtf8, DCFileAttributes, DCConvertEncoding;
 
 const
@@ -126,7 +126,13 @@ begin
   Result:= Connect;
   if Result then
   begin
-    if FAuto then DetectEncoding;
+    // Names are in UTF-8 in this protocol. A command must not be executed to
+    // find it out, a server can allow only files or its shell never ends.
+    if FAuto then
+    begin
+      FAuto:= False;
+      Encoding:= EncodingUTF8;
+    end;
 
     if (Length(FCurrentDir) = 0) then
     begin

@@ -54,11 +54,16 @@ function MobileAppOpens(const ADesktop, AType: String; out ASuitable: Boolean; o
    name and icon (jolla-gallery-openfile), they are taken from its application.
 }
 procedure MobileAppTitle(const ADesktop: String; var AName, AIcon: String);
+{en
+   Opens a link always in an internet browser. A link of a page has the type
+   of a text for some applications, so it is not opened like a file.
+}
+function MobileOpenURL(const AUrl: String): Boolean;
 
 implementation
 
 uses
-  SysUtils, Process, Forms, URIParser, uMobileUI, uShowMsg, uLng, DCOSUtils, DCStrUtils, DCBasicTypes, uMobile, uMimeType,
+  SysUtils, Process, Forms, LCLIntf, URIParser, uMobileUI, uShowMsg, uLng, DCOSUtils, DCStrUtils, DCBasicTypes, uMobile, uMimeType,
   uMimeActions, uXdg, uSysFolders, uKeyFile, uMyUnix, uOSUtils, uOSForms, uShowForm,
   uTypes, uLog, uDCUtils{$IF DEFINED(LCLQT5)}, qt5{$ENDIF};
 
@@ -404,11 +409,15 @@ end;
 
 
 function MobileLaunch(const ADesktop, AFileName: String): Boolean;
+var
+  AUri: String;
 begin
+  // A link is sent as it is
+  if Pos('://', AFileName) > 0 then AUri:= AFileName else AUri:= FilenameToURI(AFileName);
   // The tool looks for the name in the folders with applications
   Result:= gMobileMode and ExecutableInSystemPath('lca-tool') and
            ExecCmdFork('lca-tool --triggerdesktop ' + QuoteStr(ExtractFileName(ADesktop)) + ' ' +
-                       QuoteStr(FilenameToURI(AFileName)));
+                       QuoteStr(AUri));
 end;
 
 function MobileFileType(const AFileName: String): String;
@@ -597,6 +606,29 @@ begin
     Dispose(AEntry);
   end;
   Result:= ExecCmdFork(ACommand);
+end;
+
+function MobileOpenURL(const AUrl: String): Boolean;
+var
+  AType, ADesktop, AReason: String;
+begin
+  AType:= 'x-scheme-handler/' + LowerCase(Copy(AUrl, 1, Pos(':', AUrl) - 1));
+  Result:= FindApplication(AType, ADesktop, AReason);
+  if not Result then
+  begin
+    // The browser of the system
+    ADesktop:= GetDesktopPath('sailfish-browser.desktop');
+    Result:= (Length(ADesktop) > 0) and mbFileExists(ADesktop);
+    AReason:= 'browser';
+  end;
+  if Result then
+  begin
+    WriteLog('link: ' + ADesktop + ' (' + AReason + ')');
+    Result:= StartApplication(ADesktop, AUrl, AType);
+  end;
+  if not Result then
+    Result:= (mbFileExists('/usr/bin/xdg-open') and ExecCmdFork('/usr/bin/xdg-open ' + QuoteStr(AUrl))) or
+             OpenURL(AUrl);
 end;
 
 procedure MobileOpenWith(const ADesktop: String; AFiles: TStrings);

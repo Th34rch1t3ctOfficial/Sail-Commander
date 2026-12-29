@@ -125,6 +125,7 @@ type
     procedure FileSourceOperationStateChangedNotify(Operation: TFileSourceOperation;
                                                                State: TFileSourceOperationState);
   private
+    FFolder: TLabel;
     bPerm: Boolean;
     FFileSource: IFileSource;
     FFiles: TFiles;
@@ -166,7 +167,7 @@ uses
   uDefaultFilePropertyFormatter, uMyUnix, DCFileAttributes, uGlobs, uWdxModule,
   uFileSourceOperationTypes, uFileSystemFileSource, uOperationsManager, WdxPlugin,
   uFileSourceOperationOptions, uKeyboard, DCStrUtils, uPixMapManager,
-  uFileSourceProperty, DCDateTimeUtils, uTypes
+  uFileSourceProperty, DCDateTimeUtils, uTypes, uMobile, uShowMsg
   {$IFDEF DARWIN}
   , uDarwinFile
   {$ENDIF}
@@ -551,7 +552,7 @@ var
   hasSize: Boolean;
   ABitmap: TBitmap;
   Attrs: TFileAttrs;
-  AMimeType: String;
+  AMimeType, AShort: String;
   isFileSystem: Boolean;
 
   procedure setSymlinkRelated(const f: TFile);
@@ -606,6 +607,30 @@ begin
     lblFileName.Caption:= FFileSource.GetFileName(FFiles[iIndex]);
     lblFile.Caption:= lblFileName.Caption;
     lblFolder.Caption:= Path;
+    if gMobileMode then
+    begin
+      // The names of the values are at the left side
+      Idx:= Screen.Width - MobilePx(24 + 85 + 32);
+      // The label itself must not split the lines once more
+      lblFileName.Caption:= StringReplace(MobileWrap(lblFileName.Caption, Font, Idx), ' ', #$C2#$A0, [rfReplaceAll]);
+      // The edit has only one line
+      if FFolder = nil then
+      begin
+        FFolder:= TLabel.Create(Self);
+        FFolder.Parent:= pnlData;
+        FFolder.BorderSpacing.Left:= lblFileName.BorderSpacing.Left;
+        FFolder.BorderSpacing.Top:= lblFolderStr.BorderSpacing.Top;
+        FFolder.ShowAccelChar:= False;
+        pnlData.SetControlIndex(FFolder, pnlData.GetControlIndex(lblFolder));
+        lblFolder.Visible:= False;
+      end;
+      FFolder.Caption:= MobileWrap(Path, Font, Idx);
+      lblFileName.WordWrap:= False;
+      // It is on the first page already
+      AShort:= MobileWrap(lblFile.Caption, Font, Idx - MobilePx(30));
+      if Pos(LineEnding, AShort) > 0 then
+        lblFile.Caption:= Copy(AShort, 1, Pos(LineEnding, AShort) - 1) + '...';
+    end;
 
     if not (fpCreationTime in SupportedProperties) then
     begin

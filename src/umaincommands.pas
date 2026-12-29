@@ -2103,6 +2103,7 @@ var
   SelectedFiles: TFiles = nil;
   LinksResolveNeeded: Boolean;
 begin
+  if MobileNotFile(frmMain.ActiveFrame, nil) then Exit;
   with frmMain do
   try
     ActiveFile := ActiveFrame.CloneActiveFile;
@@ -2440,6 +2441,7 @@ var
   ACursor: Boolean = False;
   SelectedFiles: TFiles = nil;
 begin
+  if MobileNotFile(frmMain.ActiveFrame, nil, True) then Exit;
   with frmMain do
   try
     if (Length(Params) > 0) then
@@ -2515,6 +2517,7 @@ var
   bConfirmation, HasQueueId: Boolean;
   QueueIdentifier: TOperationsManagerQueueIdentifier;
 begin
+  if MobileNotFile(frmMain.ActiveFrame, frmMain.NotActiveFrame) then Exit;
   bConfirmation := focCopy in gFileOperationsConfirmations;
   ReadCopyRenameParams(Params, bConfirmation, HasQueueId, QueueIdentifier);
 
@@ -2540,6 +2543,7 @@ var
   bConfirmation, HasQueueId: Boolean;
   QueueIdentifier: TOperationsManagerQueueIdentifier;
 begin
+  if MobileNotFile(frmMain.ActiveFrame, frmMain.NotActiveFrame) then Exit;
   bConfirmation := focMove in gFileOperationsConfirmations;
   ReadCopyRenameParams(Params, bConfirmation, HasQueueId, QueueIdentifier);
 

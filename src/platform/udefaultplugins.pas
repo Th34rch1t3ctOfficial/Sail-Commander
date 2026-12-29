@@ -31,7 +31,7 @@ uses
 
 const
   { Default plugins list version number }
-  pdVersion = 5;
+  pdVersion = 6;
 
 const
   WcxMask = '*.wcx'{$IFDEF CPU64} + ';*.wcx64'{$ENDIF};
@@ -89,7 +89,7 @@ uses
   {$IF DEFINED(CPU64)}
   DCStrUtils,
   {$ENDIF}
-  DCOSUtils, DCClassesUtf8, uGlobs, uLng, uDCUtils, uMobile;
+  DCOSUtils, DCClassesUtf8, uGlobs, uLng, uDCUtils, uMobile, uWdxModule;
 
 procedure UpdatePlugins;
 {$IF DEFINED(MSWINDOWS) or DEFINED(LINUX)}
@@ -101,6 +101,7 @@ const
 var
   I: Integer;
   Folder: String;
+  AModule: TWDXModule;
 {$IF DEFINED(MSWINDOWS) or DEFINED(LINUX)}
   J: Integer;
   Z7ip: Boolean = {$IFDEF MSWINDOWS}True{$ELSE}False{$ENDIF};
@@ -365,6 +366,16 @@ begin
   if gWdxPlugins.IndexOfName('audioinfo') < 0 then
   begin
     gWdxPlugins.Add(Folder + 'audioinfo' + PathDelim + 'audioinfo.wdx');
+  end
+  else if gMobileMode then
+  begin
+    // The first versions of the package had no plugin, only its name was saved
+    AModule:= gWdxPlugins.GetWdxModule(gWdxPlugins.IndexOfName('audioinfo'));
+    if (Length(AModule.DetectStr) = 0) and AModule.LoadModule then
+    begin
+      AModule.DetectStr:= AModule.CallContentGetDetectString;
+      AModule.UnloadModule;
+    end;
   end;
 
   {$IF DEFINED(LINUX)}

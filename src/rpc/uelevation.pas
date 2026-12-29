@@ -79,7 +79,7 @@ var
 implementation
 
 uses
-  SyncObjs, LazUtf8, uSuperUser, uDebug;
+  SyncObjs,{$IF DEFINED(LINUX)} BaseUnix,{$ENDIF} LazUtf8, uSuperUser, uDebug;
 
 const
   MasterAddress = 'doublecmd-master-';
@@ -757,15 +757,27 @@ begin
 end;
 
 procedure Initialize;
+{$IF DEFINED(LINUX)}
+var
+  AParent: Integer;
+{$ENDIF}
 begin
   if ParamCount > 0 then
   begin
     if ParamStr(1) = '--service' then
     begin
       DCDebug('Start worker server');
+{$IF DEFINED(LINUX)}
+      AParent:= fpGetPPid;
+{$ENDIF}
       StartWorkerServer(ParamStr(2));
       CreateMasterProxy(ParamStr(2));
+{$IF DEFINED(LINUX)}
+      // Nothing with these permissions is left when the program was killed
+      while (WorkerService.Event.WaitFor(3000) = wrTimeout) and (fpGetPPid = AParent) do;
+{$ELSE}
       WorkerService.Event.WaitFor(INFINITE);
+{$ENDIF}
       WorkerService.Free;
       Halt;
     end;

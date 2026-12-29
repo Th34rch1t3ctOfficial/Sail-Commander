@@ -26,7 +26,8 @@ unit uMobileUI;
 interface
 
 uses
-  Classes, SysUtils, Types, Menus, Forms, ActnList, Controls, Graphics, SynEdit, uTrash;
+  Classes, SysUtils, Types, Menus, Forms, ActnList, Controls, Graphics, SynEdit, uTrash,
+  uFile, uFileSource, uFileView;
 
 {en
    Shows a popup menu inside the window and waits until it is closed.
@@ -111,6 +112,15 @@ procedure MobileShowTrashMenu(X, Y: Integer);
 }
 function MobileTrashItemMenu(const AItem: TTrashedItem; X, Y: Integer): Boolean;
 {en
+   Menu of a saved connection, returns True when the list was changed
+}
+{en
+   A saved connection is selected in the panel, or the other panel shows the
+   list of connections: nothing can be copied. "Edit" opens its settings
+}
+function MobileNotFile(AView, ATarget: TFileView; AEdit: Boolean = False): Boolean;
+function MobileServerItemMenu(const ASource: IFileSource; AFile: TFile; X, Y: Integer): Boolean;
+{en
    Shows what can be done with a bookmark, returns @true if it was changed
 }
 function MobileBookmarkItemMenu(AIndex, X, Y: Integer): Boolean;
@@ -145,15 +155,15 @@ implementation
 
 uses
   StdCtrls, ExtCtrls, ComCtrls, Buttons, LCLType, LCLIntf, LCLProc,
-  SynEditWrappedView, SynEditMouseCmds, uPixMapManager, uMobileIcons,
+  SynEditWrappedView, SynEditMouseCmds, uMobileProgress, uPixMapManager, uMobileIcons,
   Math, GraphType, IntfGraphics, FPImage, LazUTF8, Process, uGlobsPaths, uGlobs, uLng, uMobile, uEarlyConfig,
-  uShowMsg, uTouchFileView, fMain, fOptions, fOptionsFrame, LResources, ImgList, DateUtils, uFile, uFileView, uFileSource,
+  uShowMsg, uTouchFileView, fMain, fOptions, fOptionsFrame, LResources, ImgList, DateUtils, uFileSourceOperation,
   uHotDir, uDCUtils, uTypes, uOSUtils,
   uFileSystemFileSource, uSearchResultFileSource, uFindFiles, uFindThread, uFileSourceProperty
 {$IF DEFINED(LCLQT5)}
   , WSLCLClasses, QtWSMenus, QtWSComCtrls, qtwidgets, qtobjects, qt5, qtint, QtWSDialogs, InterfaceBase, Dialogs, DCOSUtils, uSysFolders, uXdg
 {$ENDIF}
-  ;
+  {$IF DEFINED(UNIX) AND NOT DEFINED(DARWIN) AND NOT DEFINED(HAIKU)}, uMobileOpen{$ENDIF};
 
 type
 
@@ -179,7 +189,7 @@ type
     property OnOutsideClick: TNotifyEvent read FOnOutsideClick write FOnOutsideClick;
   end;
 
-  TMobileRowKind = (mrkItem, mrkCheck, mrkSection, mrkSeparator, mrkBack);
+  TMobileRowKind = (mrkItem, mrkCheck, mrkSection, mrkSeparator, mrkBack, mrkChoice);
 
   TMobileRow = record
     Kind: TMobileRowKind;
@@ -210,6 +220,8 @@ type
   }
   TMobileList = class(TCustomControl)
   private
+    // The list is drawn in the memory and shown by one operation
+    FBuffer: TBitmap;
     FRows: array of TMobileRow;
     FOffset: Integer;
     FPressed: Integer;
@@ -225,6 +237,9 @@ type
     function RowAt(Y: Integer): Integer;
     function ContentHeight: Integer;
     procedure SetOffset(AValue: Integer);
+    procedure DrawContent;
+    function GetBufferCanvas: TCanvas;
+    property Canvas: TCanvas read GetBufferCanvas;
   protected
     procedure Paint; override;
     procedure MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
@@ -485,7 +500,8 @@ constructor TMobileList.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
   ControlStyle:= ControlStyle + [csOpaque];
-  DoubleBuffered:= True;
+  FBuffer:= TBitmap.Create;
+  FBuffer.SetSize(1, 1);
   FPressed:= -1;
   tmLongPress:= TTimer.Create(Self);
   tmLongPress.Enabled:= False;
@@ -496,7 +512,13 @@ end;
 destructor TMobileList.Destroy;
 begin
   Clear;
+  FreeAndNil(FBuffer);
   inherited Destroy;
+end;
+
+function TMobileList.GetBufferCanvas: TCanvas;
+begin
+  Result:= FBuffer.Canvas;
 end;
 
 procedure TMobileList.SetIcon(AIndex: Integer; AIcon: TBitmap);
@@ -620,6 +642,14 @@ begin
 end;
 
 procedure TMobileList.Paint;
+begin
+  if (FBuffer.Width <> ClientWidth) or (FBuffer.Height <> ClientHeight) then
+    FBuffer.SetSize(Max(1, ClientWidth), Max(1, ClientHeight));
+  DrawContent;
+  inherited Canvas.Draw(0, 0, FBuffer);
+end;
+
+procedure TMobileList.DrawContent;
 var
   R: TRect;
   I, N, ATop, AHeight, AMargin, ABox, ALine, ALineTop, ASubTop: Integer;
@@ -655,6 +685,12 @@ begin
     begin
       R:= Classes.Rect(0, ATop, ClientWidth, ATop + AHeight);
       if Kind = mrkBack then Canvas.FillRect(R);
+      if (Kind = mrkChoice) and Checked then
+      begin
+        Canvas.Brush.Color:= PROGRESS_COLOR;
+        Canvas.FillRect(R);
+        Canvas.Brush.Color:= ABack;
+      end;
       if (I = FPressed) and not (Kind in [mrkSection, mrkSeparator]) then
       begin
         Canvas.Brush.Color:= BlendColor(ABack, AText, 15);
@@ -669,13 +705,15 @@ begin
           end;
         mrkSection:
           begin
-            Canvas.Font.Color:= AAccent;
-            Canvas.Font.Style:= [];
+            Canvas.Font.Color:= ADim;
+            Canvas.Font.Style:= [fsBold];
             Canvas.TextOut(AMargin, R.Bottom - Canvas.TextHeight('Wg') - MobilePx(6), Title);
           end;
         else
           begin
-            if Enabled then
+            if (Kind = mrkChoice) and Checked then
+              Canvas.Font.Color:= clWhite
+            else if Enabled then
               Canvas.Font.Color:= AText
             else
               Canvas.Font.Color:= ADim;
@@ -768,7 +806,7 @@ begin
           end;
       end;
       // Separator under the items of the settings page
-      if (not FCard) and (Kind in [mrkItem, mrkCheck]) then
+      if (not FCard) and (Kind in [mrkItem, mrkCheck, mrkChoice]) then
       begin
         Canvas.Pen.Color:= BlendColor(ABack, AText, 15);
         Canvas.Line(0, ATop + AHeight - 1, ClientWidth, ATop + AHeight - 1);
@@ -1268,7 +1306,61 @@ const
 
 function TMobileWidgetSetHook.PromptUser(const DialogCaption, DialogMessage: string;
   DialogType: LongInt; Buttons: PLongInt; ButtonCount, DefaultIndex, EscapeResult: LongInt): LongInt;
+var
+  I, ACount: Integer;
+  AButtons: array of TMyMsgButton;
+  ADefault, AEscape: TMyMsgButton;
+
+  function Convert(AButton: LongInt; out AResult: TMyMsgButton): Boolean;
+  begin
+    Result:= True;
+    case AButton of
+      idButtonOk: AResult:= msmbOK;
+      idButtonCancel, idButtonClose: AResult:= msmbCancel;
+      idButtonYes: AResult:= msmbYes;
+      idButtonNo: AResult:= msmbNo;
+      idButtonAbort: AResult:= msmbAbort;
+      idButtonRetry: AResult:= msmbRetry;
+      idButtonIgnore: AResult:= msmbIgnore;
+      idButtonAll: AResult:= msmbAll;
+      else Result:= False;
+    end;
+  end;
+
 begin
+  // The same look as the other messages when all the buttons are known
+  ACount:= 0;
+  SetLength(AButtons, ButtonCount);
+  ADefault:= msmbOK;
+  AEscape:= msmbOK;
+  for I:= 0 to ButtonCount - 1 do
+  begin
+    if not Convert(Buttons[I], AButtons[ACount]) then Break;
+    if I = DefaultIndex then ADefault:= AButtons[I];
+    if (Buttons[I] = EscapeResult) or (I = 0) then AEscape:= AButtons[I];
+    Inc(ACount);
+  end;
+  if (ACount = ButtonCount) and (ACount in [1..4]) then
+  begin
+    MsgBoxKind(DialogType);
+    case MsgBox(DialogMessage, AButtons, ADefault, AEscape) of
+      mmrOK: Result:= idButtonOk;
+      mmrYes: Result:= idButtonYes;
+      mmrNo: Result:= idButtonNo;
+      mmrAbort: Result:= idButtonAbort;
+      mmrRetry: Result:= idButtonRetry;
+      mmrIgnore: Result:= idButtonIgnore;
+      mmrAll: Result:= idButtonAll;
+      mmrCancel:
+        begin
+          Result:= idButtonCancel;
+          for I:= 0 to ButtonCount - 1 do
+            if Buttons[I] = idButtonClose then Result:= idButtonClose;
+        end;
+      else Result:= EscapeResult;
+    end;
+    Exit;
+  end;
   Result:= DefaultPromptDialog(DialogCaption, DialogMessage, DialogType, Buttons,
                                ButtonCount, DefaultIndex, EscapeResult, True, 0, 0);
 end;
@@ -1281,7 +1373,7 @@ end;
 
 function TMobileWidgetSetHook.MessageBox(hWnd: HWND; lpText, lpCaption: PChar; uType: Cardinal): Integer;
 begin
-  Result:= DefaultMessageBox(lpText, lpCaption, uType);
+  Result:= MobileMessageBox(lpText, uType);
 end;
 
 { TMobilePickerForm }
@@ -1604,9 +1696,7 @@ begin
     MM_THEME:    MobileToggleTheme;
     MM_HELP:     frmMain.Commands.cm_HelpIndex([]);
     MM_DONATE:
-      // LCL looks only for browsers which are not on Sailfish OS
-      if not (mbFileExists('/usr/bin/xdg-open') and ExecCmdFork('/usr/bin/xdg-open ' + DONATE_URL)) and
-         not OpenURL(DONATE_URL) then msgError(rsMobileDonateFailed + LineEnding + DONATE_URL);
+      if not MobileOpenURL(DONATE_URL) then msgError(rsMobileDonateFailed + LineEnding + DONATE_URL);
   end;
 end;
 
@@ -1771,59 +1861,55 @@ type
     Order: Integer;
   end;
 
-{en
-   Makes a small icon twice as big, the edges stay sharp (Scale2x)
-}
-procedure DoubleIcon(var AImage: TLazIntfImage);
+const
+  // The pages in the order of Double Commander, which sorts them by their
+  // English names, so they are at the same place in every language
+  EDITOR_ORDER =
+    ' TfrmOptionsLanguage TfrmOptionsArchivers TfrmOptionsAutoRefresh TfrmOptionsBehavior TfrmOptionsColors' +
+    ' TfrmOptionsFilePanelsColors TfrmOptionsFileTypesColors TfrmOptionsConfiguration' +
+    ' TfrmOptionsDirectoryHotlist TfrmOptionsDirectoryHotlistExtra TfrmOptionsFileAssoc TfrmOptionsFileAssocExtra' +
+    ' TfrmOptionsFileOperations TfrmOptionsFileSearch TfrmOptionsMultiRename' +
+    ' TfrmOptionsFilesViews TfrmOptionsBriefView TfrmOptionsColumnsView TfrmOptionsCustomColumns TfrmOptionsFilesViewsComplement' +
+    ' TfrmOptionsTabs TfrmOptionsFavoriteTabs TfrmOptionsTabsExtra TfrmOptionsFonts TfrmOptionsIcons TfrmOptionsIgnoreList' +
+    ' TfrmOptionsKeyboard TfrmOptionsHotkeys TfrmOptionsLayout TfrmOptionsDrivesListButton TfrmOptionsTreeViewMenu' +
+    ' TfrmOptionsTreeViewMenuColor TfrmOptionsLog TfrmOptionsMisc TfrmOptionsMouse TfrmOptionsDragDrop' +
+    ' TfrmOptionsPluginsGroup TfrmOptionsPluginsDSX TfrmOptionsPluginsWCX TfrmOptionsPluginsWDX TfrmOptionsPluginsWFX' +
+    ' TfrmOptionsPluginsWLX TfrmOptionsQuickSearchFilter TfrmOptionsToolbar TfrmOptionsToolbarMiddle TfrmOptionsToolbarExtra' +
+    ' TfrmOptionsToolTips TOptionsToolsGroup TfrmOptionsDiffer TfrmOptionsEditor TfrmOptionsEditorColors TfrmOptionsTerminal' +
+    ' TfrmOptionsViewer ';
+
 var
-  X, Y, W, H: Integer;
-  ABig: TLazIntfImage;
-  A, B, C, D, P: TFPColor;
-begin
-  W:= AImage.Width;
-  H:= AImage.Height;
-  ABig:= TLazIntfImage.Create(W * 2, H * 2, [riqfRGB, riqfAlpha]);
-  ABig.CreateData;
-  for Y:= 0 to H - 1 do
-    for X:= 0 to W - 1 do
-    begin
-      P:= AImage.Colors[X, Y];
-      A:= AImage.Colors[X, Max(0, Y - 1)];
-      B:= AImage.Colors[Min(W - 1, X + 1), Y];
-      C:= AImage.Colors[Max(0, X - 1), Y];
-      D:= AImage.Colors[X, Min(H - 1, Y + 1)];
-      ABig.Colors[X * 2, Y * 2]:= P;
-      ABig.Colors[X * 2 + 1, Y * 2]:= P;
-      ABig.Colors[X * 2, Y * 2 + 1]:= P;
-      ABig.Colors[X * 2 + 1, Y * 2 + 1]:= P;
-      if (C = A) and (C <> D) and (A <> B) then ABig.Colors[X * 2, Y * 2]:= A;
-      if (A = B) and (A <> C) and (B <> D) then ABig.Colors[X * 2 + 1, Y * 2]:= B;
-      if (D = C) and (D <> B) and (C <> A) then ABig.Colors[X * 2, Y * 2 + 1]:= C;
-      if (B = D) and (B <> A) and (D <> C) then ABig.Colors[X * 2 + 1, Y * 2 + 1]:= D;
-    end;
-  AImage.Free;
-  AImage:= ABig;
-end;
+  EditorIcons: TStringList = nil;
 
 {en
-   The icon of a page of the options, they are made only in one small size
+   A copy of an icon of the settings, the pictures are read only once
 }
-function GetEditorIcon(AImages: TCustomImageList; AIndex, ASize: Integer): TBitmap;
+function SettingsIcon(const AName: String): TBitmap;
 var
+  AIndex: Integer;
   AIcon: TBitmap;
-  AImage: TLazIntfImage;
 begin
-  AIcon:= TBitmap.Create;
-  AImages.GetBitmap(AIndex, AIcon);
-  if (AIcon.Width = 0) or (ASize <= AIcon.Width) then Exit(StretchBitmap(AIcon, ASize, clNone, True));
-  AImage:= AIcon.CreateIntfImage;
-  try
-    while AImage.Width < ASize do DoubleIcon(AImage);
-    AIcon.LoadFromIntfImage(AImage);
-  finally
-    AImage.Free;
+  if EditorIcons = nil then
+  begin
+    EditorIcons:= TStringList.Create;
+    EditorIcons.OwnsObjects:= True;
   end;
-  Result:= StretchBitmap(AIcon, ASize, clNone, True);
+  AIndex:= EditorIcons.IndexOf(AName);
+  if AIndex < 0 then
+  begin
+    AIcon:= PixMapManager.GetThemeIcon(AName, MobilePx(24));
+    if AIcon = nil then Exit(nil);
+    if AIcon.Width <> MobilePx(24) then AIcon:= StretchBitmap(AIcon, MobilePx(24), clNone, True);
+    AIndex:= EditorIcons.AddObject(AName, AIcon);
+  end;
+  Result:= TBitmap.Create;
+  Result.Assign(TBitmap(EditorIcons.Objects[AIndex]));
+end;
+
+function EditorPosition(ARow: TEditorRow): Integer;
+begin
+  Result:= Pos(' ' + LowerCase(ARow.Rec.EditorClass.ClassName) + ' ', LowerCase(EDITOR_ORDER));
+  if Result = 0 then Result:= MaxInt;
 end;
 
 function CompareEditorRows(Item1, Item2: Pointer): Integer;
@@ -1833,21 +1919,12 @@ begin
   A:= TEditorRow(Item1);
   B:= TEditorRow(Item2);
   if A = B then Exit(0);
-  // The same order as in the options window, the language is the first one
-  if gSortOrderOfConfigurationOptionsTree <> scoClassicLegacy then
-  begin
-    if A.Rec.EditorClass.ClassNameIs('TfrmOptionsLanguage') then Exit(-1);
-    if B.Rec.EditorClass.ClassNameIs('TfrmOptionsLanguage') then Exit(1);
-    Result:= UTF8CompareText(A.Rec.EditorClass.GetTitle, B.Rec.EditorClass.GetTitle);
-    if Result <> 0 then Exit;
-  end;
+  Result:= CompareValue(EditorPosition(A), EditorPosition(B));
+  if Result <> 0 then Exit;
   Result:= A.Order - B.Order;
 end;
 
 procedure TMobileSettings.FillMain;
-var
-  AImages: TCustomImageList;
-  AOptions: TfrmOptions;
 
   procedure AddEditors(AList: TOptionsEditorClassList; ALevel: Integer);
   var
@@ -1873,7 +1950,7 @@ var
                            Pointer(PtrInt(FValues.Count)));
         FValues.Add(ARow.Rec.EditorClass.ClassName);
         if ARow.Rec.EditorClass.IsEmpty then FValues.Objects[FValues.Count - 1]:= Self;
-        FList.SetIcon(AIndex, GetEditorIcon(AImages, ARow.Rec.EditorClass.GetIconIndex, MobilePx(24)));
+        FList.SetIcon(AIndex, SettingsIcon(Format('options-%.2d', [ARow.Rec.EditorClass.GetIconIndex])));
         AClosed:= FClosed.IndexOf(ARow.Rec.EditorClass.ClassName) >= 0;
         with FList.FRows[AIndex] do
         begin
@@ -1892,20 +1969,20 @@ var
     end;
   end;
 
+  procedure AddFirst(const ATitle, AIcon: String; AData: PtrInt);
+  var
+    AIndex: Integer;
+  begin
+    AIndex:= FList.Add(mrkItem, ATitle, EmptyStr, Pointer(AData));
+    FList.SetIcon(AIndex, SettingsIcon(AIcon));
+    FList.FRows[AIndex].Tree:= True;
+  end;
+
 begin
   FList.Add(mrkBack, '‹  ' + rsMobileSettings);
-  FList.Add(mrkItem, rsMobileSettingsAboutItem, EmptyStr, Pointer(ROW_ABOUT));
-  FList.Add(mrkItem, rsMobileMenuHelp, EmptyStr, Pointer(ROW_HELP));
-  FList.Add(mrkSection, rsMobileSettingsGeneral);
-  // The window of the options owns the icons
-  AOptions:= TfrmOptions.CreateNew(nil);
-  InitResourceComponent(AOptions, TForm);
-  try
-    AImages:= AOptions.OptionsEditorsImageList;
-    AddEditors(OptionsEditorClassList, 0);
-  finally
-    AOptions.Free;
-  end;
+  AddFirst(rsMobileSettingsAboutItem, 'options-about', ROW_ABOUT);
+  AddFirst(rsMobileMenuHelp, 'options-help', ROW_HELP);
+  AddEditors(OptionsEditorClassList, 0);
 end;
 
 procedure TMobileSettings.FillLanguage;
@@ -1928,7 +2005,7 @@ begin
     end;
     for I:= 0 to ANames.Count - 1 do
     begin
-      AIndex:= FList.Add(mrkCheck, ANames.Names[I], EmptyStr, Pointer(PtrInt(FValues.Count)));
+      AIndex:= FList.Add(mrkChoice, ANames.Names[I], EmptyStr, Pointer(PtrInt(FValues.Count)));
       FList.FRows[AIndex].Checked:= (ANames.ValueFromIndex[I] = gPOFileName);
       FValues.Add(ANames.ValueFromIndex[I]);
     end;
@@ -1985,7 +2062,7 @@ begin
 
   if FPage <> spMain then
   begin
-    if FList.FRows[AIndex].Kind = mrkCheck then
+    if FList.FRows[AIndex].Kind in [mrkCheck, mrkChoice] then
       ChoiceClick(PtrInt(FList.FRows[AIndex].Data));
     Exit;
   end;
@@ -2217,7 +2294,7 @@ var
   AMenuItem: TMenuItem;
   AFiles: TTrashedItems;
   AChoice: Integer = -1;
-  AName, AError, AFolder: String;
+  AName, AError: String;
 begin
   Result:= False;
   AMenu:= TPopupMenu.Create(nil);
@@ -2238,10 +2315,8 @@ begin
     AFiles[0]:= AItem;
     if Length(AItem.Original) = 0 then
     begin
-      // It is not known where it was
-      AFolder:= GetHomeDir;
-      if not SelectDirectory(rsMobileTrashRestoreTo, AFolder, AFolder) then Exit;
-      AFiles[0].Original:= IncludeTrailingPathDelimiter(AFolder) + AName;
+      msgError(rsMobileTrashUnknownPlace);
+      Exit;
     end;
     if RestoreTrashedItems(AFiles) = 0 then msgError(rsMobileUndoFailed);
   end
@@ -2249,6 +2324,88 @@ begin
     if not msgYesNo(Format(rsMobileTrashDeleteAsk, [AName])) then Exit;
     if not DeleteTrashedItem(AItem, AError) then
       msgError(Format(rsMobileTrashDeleteFailed, [AName]) + LineEnding + AError);
+  end;
+  Result:= True;
+end;
+
+function IsServerList(AView: TFileView): Boolean;
+begin
+  Result:= (AView.FileSourcesCount > 0) and (AView.CurrentPath = PathDelim) and
+           (AView.FileSource.CurrentAddress = 'wfx://FTP');
+end;
+
+function MobileNotFile(AView, ATarget: TFileView; AEdit: Boolean): Boolean;
+var
+  AFile: TFile;
+  AOperation: TFileSourceOperation;
+begin
+  Result:= gMobileMode and IsServerList(AView);
+  if Result then
+  begin
+    if AEdit then
+    begin
+      AFile:= AView.CloneActiveFile;
+      try
+        if Assigned(AFile) and AFile.IsNameValid and (Copy(AFile.Name, 1, 1) <> '<') then
+        begin
+          AOperation:= AView.FileSource.CreateExecuteOperation(AFile, AFile.Path, 'properties');
+          if Assigned(AOperation) then
+          try
+            AOperation.Execute;
+          finally
+            AOperation.Free;
+          end;
+          AView.Reload(True);
+          Exit;
+        end;
+      finally
+        AFile.Free;
+      end;
+    end;
+    msgWarning(rsMobileServerNotFile);
+  end
+  else if gMobileMode and Assigned(ATarget) and IsServerList(ATarget) then
+  begin
+    msgWarning(rsMobileServerNoTarget);
+    Result:= True;
+  end;
+end;
+
+function MobileServerItemMenu(const ASource: IFileSource; AFile: TFile; X, Y: Integer): Boolean;
+var
+  AMenu: TPopupMenu;
+  AFiles: TFiles;
+  AItem: TMenuItem;
+  AChoice: Integer = -1;
+  AOperation: TFileSourceOperation;
+begin
+  Result:= False;
+  AMenu:= TPopupMenu.Create(nil);
+  try
+    AddMenuItem(AMenu, rsMobileServerEdit);
+    AddMenuItem(AMenu, rsMobileServerDelete);
+    AItem:= ShowMenuItems(AMenu.Items, X, Y);
+    if Assigned(AItem) then AChoice:= AItem.MenuIndex;
+  finally
+    AMenu.Free;
+  end;
+  AOperation:= nil;
+  case AChoice of
+    0: AOperation:= ASource.CreateExecuteOperation(AFile, AFile.Path, 'properties');
+    1: begin
+         if not msgYesNo(Format(rsMobileServerDeleteAsk, [AFile.Name])) then Exit;
+         AFiles:= TFiles.Create(AFile.Path);
+         AFiles.Add(AFile.Clone);
+         AOperation:= ASource.CreateDeleteOperation(AFiles);
+         AFiles.Free;
+       end;
+    else Exit;
+  end;
+  if AOperation = nil then Exit;
+  try
+    AOperation.Execute;
+  finally
+    AOperation.Free;
   end;
   Result:= True;
 end;

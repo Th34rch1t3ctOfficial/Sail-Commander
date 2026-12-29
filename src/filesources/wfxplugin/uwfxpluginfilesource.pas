@@ -177,7 +177,7 @@ uses
   uWfxPluginExecuteOperation, uWfxPluginListOperation, uWfxPluginCreateDirectoryOperation,
   uWfxPluginDeleteOperation, uWfxPluginSetFilePropertyOperation, uWfxPluginCopyOperation,
   DCConvertEncoding, uWfxPluginCalcStatisticsOperation, uFileFunctions, uPixMapManager,
-  uFileSourceUtil;
+  uFileSourceUtil, uMobileConnect;
 
 const
   connCopyIn      = 0;
@@ -254,6 +254,17 @@ begin
   Result:= MainProgressProc(PluginNr, Pointer(SourceName), Pointer(TargetName), PercentDone);
 end;
 
+type
+
+  {en
+     A connection is made by a thread, but it is shown by the main one
+  }
+  TLogCaller = class
+    PluginNr, MsgType: Integer;
+    LogString: String;
+    procedure Run;
+  end;
+
 procedure MainLogProc(PluginNr, MsgType: Integer; LogString: String);
 var
   I: Integer;
@@ -262,7 +273,21 @@ var
   sMsg, sName, sPath: String;
   LogMsgType: TLogMsgType = lmtInfo;
   CallbackDataClass: TCallbackDataClass;
+  ACaller: TLogCaller;
 Begin
+  if (GetCurrentThreadId <> MainThreadID) and (MsgType in [msgtype_connect, msgtype_disconnect]) then
+  begin
+    ACaller:= TLogCaller.Create;
+    try
+      ACaller.PluginNr:= PluginNr;
+      ACaller.MsgType:= MsgType;
+      ACaller.LogString:= LogString;
+      TThread.Synchronize(nil, @ACaller.Run);
+    finally
+      ACaller.Free;
+    end;
+    Exit;
+  end;
   sMsg:= rsMsgLogInfo;
   bLogWindow:= frmMain.seLogWindow.Visible;
   bLogFile:= ((log_vfs_op in gLogOptions) and (log_info in gLogOptions));
@@ -313,6 +338,11 @@ Begin
   // DCDebug('MainLogProc ('+ sMsg + ',' + logString + ')');
 end;
 
+procedure TLogCaller.Run;
+begin
+  MainLogProc(PluginNr, MsgType, LogString);
+end;
+
 procedure MainLogProcA(PluginNr, MsgType: Integer; LogString: PAnsiChar); dcpcall;
 begin
   MainLogProc(PluginNr, MsgType, CeSysToUtf8(StrPas(LogString)));
@@ -325,6 +355,8 @@ end;
 
 function MainRequestProc(PluginNr, RequestType: Integer; CustomTitle, CustomText: String; var ReturnedText: String): Bool;
 begin
+  // Nobody waits for the connection anymore
+  if ConnectionAbandoned then Exit(False);
   if CustomTitle = '' then CustomTitle:= 'Double Commander';
 
   case RequestType of

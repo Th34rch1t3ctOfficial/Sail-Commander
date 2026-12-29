@@ -333,6 +333,10 @@ type
        Retrieves file list from file source into FAllDisplayFiles.
        Either runs directly or starts a new thread.
     }
+    {en
+       Files are listed in the background
+    }
+    function ListInThread: Boolean; virtual;
     procedure MakeFileSourceFileList;
 
     {en
@@ -2160,6 +2164,11 @@ begin
   TDisplayFileSorter.Sort(FAllDisplayFiles, SortingForSorter);
 end;
 
+function TFileView.ListInThread: Boolean;
+begin
+  Result:= gListFilesInThread and not (fspListOnMainThread in FileSource.GetProperties);
+end;
+
 procedure TFileView.MakeFileSourceFileList;
 var
   Worker: TFileViewWorker;
@@ -2181,7 +2190,7 @@ begin
 
   StopWorkers;
 
-  if gListFilesInThread and not (fspListOnMainThread in FileSource.GetProperties) then
+  if ListInThread then
     AThread := GetWorkersThread;
 
   if FileSource.Equals(FLastLoadedFileSource) and
@@ -2220,7 +2229,7 @@ begin
 
   ClearPendingFilesChanges;
 
-  if gListFilesInThread and not (fspListOnMainThread in FileSource.GetProperties) then
+  if ListInThread then
   begin
     ClearRecentlyUpdatedFiles;
     BeforeMakeFileList;

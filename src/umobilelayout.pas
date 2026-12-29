@@ -261,6 +261,7 @@ type
     procedure SortButtonClick(Sender: TObject);
     procedure SortMenuClick(Sender: TObject);
     procedure CancelToolClick;
+    procedure LateLeave(Data: PtrInt);
     procedure LateTopClick(Data: PtrInt);
     procedure UserInput(Sender: TObject; Msg: Cardinal);
     procedure MarkButtonClick(Sender: TObject);
@@ -1648,6 +1649,11 @@ begin
       else
         AHeight:= Max(AHeight, APreferredHeight);
     end;
+    if AForm.ClassNameIs('TfrmFileOp') then
+    begin
+      AForm.Canvas.Font.Assign(AForm.Font);
+      AHeight:= MobileOperationHeight(AForm.Canvas);
+    end;
     // In the middle of the upper part, the keyboard is below
     AMaxHeight:= frmMain.ClientHeight - MobileTopMargin - MobilePx(16);
     AHeight:= Min(AHeight, AMaxHeight);
@@ -2215,10 +2221,32 @@ begin
   TopSpaceClick(nil);
 end;
 
+procedure TLayoutHelper.LateLeave(Data: PtrInt);
+
+  procedure Leave(AControl: TWinControl);
+  var
+    I: Integer;
+  begin
+    for I:= 0 to AControl.ControlCount - 1 do
+    begin
+      if AControl.Controls[I] is TCustomSpeedButton then
+        AControl.Controls[I].Perform(CM_MOUSELEAVE, 0, 0)
+      else if (AControl.Controls[I] is TWinControl) and AControl.Controls[I].Visible and
+              not (AControl.Controls[I] is TCustomForm) then
+        Leave(TWinControl(AControl.Controls[I]));
+    end;
+  end;
+
+begin
+  Leave(frmMain);
+end;
+
 procedure TLayoutHelper.UserInput(Sender: TObject; Msg: Cardinal);
 var
   APoint: TPoint;
 begin
+  // A finger is not over a button when it is lifted, a mouse would be
+  if Msg = LM_LBUTTONUP then Application.QueueAsyncCall(@LateLeave, 0);
 
   if not Assigned(FToolClip) then Exit;
   if not ((Sender = frmMain.MainToolBar) or (Sender = FSortButton) or (Sender = FToolButtons[0]) or

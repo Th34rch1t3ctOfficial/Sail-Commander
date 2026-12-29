@@ -279,7 +279,7 @@ msgstr "Obecné atributy"
 #: tfrmattributesedit.lblattrbitsstr.caption
 msgctxt "TFRMATTRIBUTESEDIT.LBLATTRBITSSTR.CAPTION"
 msgid "Bits:"
-msgstr "Bitů:"
+msgstr "Bity:"
 
 #: tfrmattributesedit.lblattrgroupstr.caption
 msgctxt "TFRMATTRIBUTESEDIT.LBLATTRGROUPSTR.CAPTION"
@@ -1350,7 +1350,7 @@ msgstr "Vlastník"
 #: tfrmfileproperties.lblattrbitsstr.caption
 msgctxt "TFRMFILEPROPERTIES.LBLATTRBITSSTR.CAPTION"
 msgid "Bits:"
-msgstr "Bitů:"
+msgstr "Bity:"
 
 #: tfrmfileproperties.lblattrgroupstr.caption
 msgctxt "TFRMFILEPROPERTIES.LBLATTRGROUPSTR.CAPTION"
@@ -1382,7 +1382,6 @@ msgid "Contains:"
 msgstr "Obsahuje:"
 
 #: tfrmfileproperties.lblcreatedstr.caption
-#, fuzzy
 msgctxt "tfrmfileproperties.lblcreatedstr.caption"
 msgid "Created:"
 msgstr "Vytvoření:"
@@ -1436,11 +1435,11 @@ msgstr "Poslední změna stavu:"
 
 #: tfrmfileproperties.lbllinksstr.caption
 msgid "Links:"
-msgstr ""
+msgstr "Odkazy:"
 
 #: tfrmfileproperties.lblmediatypestr.caption
 msgid "Media type:"
-msgstr ""
+msgstr "Typ obsahu:"
 
 #: tfrmfileproperties.lbloctal.caption
 msgctxt "TFRMFILEPROPERTIES.LBLOCTAL.CAPTION"
@@ -1458,7 +1457,7 @@ msgstr "Čtení"
 
 #: tfrmfileproperties.lblsizeondiskstr.caption
 msgid "Size on disk:"
-msgstr ""
+msgstr "Místo na disku:"
 
 #: tfrmfileproperties.lblsizestr.caption
 msgctxt "TFRMFILEPROPERTIES.LBLSIZESTR.CAPTION"
@@ -8867,7 +8866,7 @@ msgstr "Atributy"
 #: tfrmsetfileproperties.lblattrbitsstr.caption
 msgctxt "TFRMSETFILEPROPERTIES.LBLATTRBITSSTR.CAPTION"
 msgid "Bits:"
-msgstr "Bitů:"
+msgstr "Bity:"
 
 #: tfrmsetfileproperties.lblattrgroupstr.caption
 msgctxt "TFRMSETFILEPROPERTIES.LBLATTRGROUPSTR.CAPTION"
@@ -12428,6 +12427,81 @@ msgctxt "ulng.rsmobiledonatefailed"
 msgid "The browser could not be opened."
 msgstr "Prohlížeč se nepodařilo otevřít."
 
+#: ulng.rsmobilesharessearch
+msgctxt "ulng.rsmobilesharessearch"
+msgid "Looking for shared folders..."
+msgstr "Vyhledávají se sdílené složky..."
+
+#: ulng.rsmobilesharesnone
+msgctxt "ulng.rsmobilesharesnone"
+msgid "There is no computer with shared folders in this network."
+msgstr "V této síti není žádný počítač se sdílenými složkami."
+
+#: ulng.rsmobileserveredit
+msgctxt "ulng.rsmobileserveredit"
+msgid "Edit"
+msgstr "Upravit"
+
+#: ulng.rsmobileserverdelete
+msgctxt "ulng.rsmobileserverdelete"
+msgid "Remove"
+msgstr "Odstranit"
+
+#: ulng.rsmobileserverdeleteask
+msgctxt "ulng.rsmobileserverdeleteask"
+msgid "Remove the connection \"%s\"?"
+msgstr "Odstranit připojení „%s“?"
+
+#: ulng.rsmobiletrashunknownplace
+msgctxt "ulng.rsmobiletrashunknownplace"
+msgid "It is not known where this item was, so it can not be restored."
+msgstr "Není známo, kde položka byla, takže ji nejde obnovit."
+
+#: ulng.rsmobileconnecting
+msgctxt "ulng.rsmobileconnecting"
+msgid "Connecting to \"%s\"..."
+msgstr "Připojuji se k „%s“..."
+
+#: ulng.rsmobileuploaded
+msgctxt "ulng.rsmobileuploaded"
+msgid "The file was uploaded to the server"
+msgstr "Soubor byl úspěšně nahrán na server"
+
+#: ulng.rsmobileuploadfailed
+msgctxt "ulng.rsmobileuploadfailed"
+msgid "The file could not be uploaded to the server. The changes are still in the opened file, save it once more to try it again."
+msgstr "Soubor se nepodařilo nahrát na server. Úpravy zůstaly v otevřeném souboru, dalším uložením to jde zkusit znovu."
+
+#: ulng.rsmobileuploadask
+msgctxt "ulng.rsmobileuploadask"
+msgid "The file \"%s\" was changed. Upload it to the server?"
+msgstr "Soubor „%s“ se změnil. Nahrát ho na server?"
+
+#: ulng.rsmobileservernotfile
+msgctxt "ulng.rsmobileservernotfile"
+msgid "A saved connection is not a file. Tap it to connect."
+msgstr "Uložené připojení není soubor. Klepnutím na něj se připojíš."
+
+#: ulng.rsmobileservernotarget
+msgctxt "ulng.rsmobileservernotarget"
+msgid "Open a connection in the other panel first."
+msgstr "Nejdřív ve druhém panelu otevři některé připojení."
+
+#: ulng.rsmobileelevation
+msgctxt "ulng.rsmobileelevation"
+msgid "It belongs to the system, administrator permission is needed:\n%s\n\nThe system will ask for your PIN or password."
+msgstr "Patří systému, je potřeba oprávnění správce:\n%s\n\nSystém se zeptá na PIN nebo heslo."
+
+#: ulng.rsmobileplayerclose
+msgctxt "ulng.rsmobileplayerclose"
+msgid "Close"
+msgstr "Zavřít"
+
+#: ulng.rsmobileplayeropen
+msgctxt "ulng.rsmobileplayeropen"
+msgid "Open in application"
+msgstr "Otevřít v aplikaci"
+
 #: ulng.rsmobilecopied
 msgctxt "ulng.rsmobilecopied"
 msgid "Copied"
@@ -12435,8 +12509,8 @@ msgstr "Zkopírováno"
 
 #: ulng.rsmobileplacenetwork
 msgctxt "ulng.rsmobileplacenetwork"
-msgid "Servers (FTP, SFTP)"
-msgstr "Servery (FTP, SFTP)"
+msgid "Connections"
+msgstr "Připojení"
 
 #: ulng.rsmobileplaceroot
 msgid "File system root"

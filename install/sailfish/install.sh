@@ -87,6 +87,10 @@ echo "Pages of the help:" $(find "$DC_INSTALL_DIR/doc" -name '*.html' | wc -l)
 install -d "$DC_ROOT/usr/bin"
 install -m 755 doublecmd "$DC_ROOT/usr/bin/sailcommander"
 
+# Asks for the PIN when files of the system are changed
+install -d "$DC_ROOT/usr/share/polkit-1/actions"
+install -m 644 install/sailfish/sailcommander.policy "$DC_ROOT/usr/share/polkit-1/actions/org.sailcommander.root.policy"
+
 # Desktop entry and icons
 install -d "$DC_ROOT/usr/share/applications"
 install -m 644 install/sailfish/sailcommander.desktop "$DC_ROOT/usr/share/applications/"

@@ -12,3 +12,18 @@ Arch=Architektúra
 Source-RPM=Forrás-RPM
 Summary=Összefoglaló
 Description=Leírás
+
+[CZ]
+Package=Balíček
+Version=Verze
+Release=Vydání
+Distribution=Distribuce
+Vender=Dodavatel
+License=Licence
+Packager=Sestavil
+Group=Skupina
+OS=Systém
+Arch=Architektura
+Source-RPM=Zdrojový balíček
+Summary=Shrnutí
+Description=Popis

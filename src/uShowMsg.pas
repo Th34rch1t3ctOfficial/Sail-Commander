@@ -40,7 +40,7 @@ unit uShowMsg;
 interface
 
 uses
-  Forms, Dialogs, Classes, IntegerList, DCBasicTypes;
+  Forms, Dialogs, Classes, IntegerList, DCBasicTypes, Graphics;
 
 type
   TMyMsgResult=(mmrOK, mmrNo, mmrYes, mmrCancel, mmrNone,
@@ -107,6 +107,10 @@ procedure msgOK(Thread: TThread; const sMsg: String); overload;
 procedure msgWarning(const sMsg: String); overload;
 procedure msgWarning(Thread: TThread; const sMsg: String); overload;
 
+{en
+   Splits the text to lines which are not wider, long words (paths) too
+}
+function MobileWrap(const AText: String; AFont: TFont; AWidth: Integer): String;
 procedure msgError(const sMsg: String); overload;
 procedure msgError(Thread: TThread; const sMsg: String); overload;
 
@@ -120,6 +124,15 @@ function MsgChoiceBox(const Message, ACaption: String; Buttons: TDynamicStringAr
 function MsgChoiceBox(const Message, ACaption: String; DlgType: TMsgDlgType; Buttons: TDynamicStringArray; BtnDef, BtnEsc: Integer; const ACopyText: String = ''): Integer; overload;
 function MsgChoiceBox(Thread: TThread; const Message: String; Buttons: TDynamicStringArray; BtnDef, BtnEsc: Integer): Integer; overload;
 function MsgChoiceBox(Thread: TThread; const Message, ACaption: String; Buttons: TDynamicStringArray; BtnDef, BtnEsc: Integer): Integer; overload;
+
+{en
+   Message box of the system with the look of the other messages, main thread only
+}
+function MobileMessageBox(const AText: String; AFlags: LongInt): LongInt;
+{en
+   Picture of the next message (idDialogXXX)
+}
+procedure MsgBoxKind(AKind: Integer);
 
 function ShowMessageBox(const AText, ACaption: String; Flags: LongInt): LongInt; overload;
 function ShowMessageBox(Thread: TThread; const AText, ACaption: String; Flags: LongInt): LongInt; overload;
@@ -140,8 +153,9 @@ procedure msgLoadLng;
 implementation
 
 uses
-  LCLIntf, LCLType, SysUtils, StdCtrls, Graphics, Math, typinfo, Menus,
-  fMsg, uLng, uMobile, Buttons, Controls, uLog, uGlobs, uDebug;
+  LCLIntf, LCLType, SysUtils, StdCtrls, Math, typinfo, Menus,
+  fMsg, uLng, uMobile, Buttons, Controls, uLog, uGlobs, uDebug, ExtCtrls, DialogRes, LazUTF8,
+  uPixMapManager;
 
 const
   cMsgName = 'Double Commander';
@@ -159,10 +173,9 @@ end;
 procedure TDialogMainThread.SyncMessageBox;
 begin
   // The same window as for the other messages
-  if gMobileMode and (FFlags = MB_OK) then
+  if gMobileMode then
   begin
-    MsgBox(FMessage, [msmbOK], msmbOK, msmbOK);
-    FMessageBoxResult:= IDOK;
+    FMessageBoxResult:= MobileMessageBox(FMessage, FFlags);
     Exit;
   end;
   FMessageBoxResult:= MessageBoxFunction(PAnsiChar(FMessage), PAnsiChar(FCaption), FFlags);
@@ -248,6 +261,157 @@ begin
   Result:= FInputQueryResult;
 end;
 
+var
+  // Kind of the next message, zero when it is not told
+  NextKind: Integer = 0;
+
+procedure MobileGlyph(AButton: TControl; const AName: String);
+var
+  ABitmap: TBitmap;
+begin
+  ABitmap:= PixMapManager.GetThemeIcon(AName, MobileIconSize(16));
+  if Assigned(ABitmap) then
+  begin
+    TBitBtn(AButton).Glyph.Assign(ABitmap);
+    ABitmap.Free;
+  end;
+end;
+
+{en
+   Errors of the system and of the plugins are in English often, somebody else
+   has to explain them
+}
+function IsForeignText(const AText: String): Boolean;
+var
+  I: Integer;
+begin
+  Result:= (StripHotkey(rsDlgButtonCancel) <> 'Cancel') and (Length(AText) > 25);
+  if not Result then Exit;
+  for I:= 1 to Length(AText) do
+    if Ord(AText[I]) > 127 then Exit(False);
+end;
+
+function MobileWrap(const AText: String; AFont: TFont; AWidth: Integer): String;
+var
+  I, ALast, ACount: Integer;
+  ALine, AChar: String;
+  ABitmap: TBitmap;
+begin
+  Result:= EmptyStr;
+  ALine:= EmptyStr;
+  ALast:= 0;
+  ABitmap:= TBitmap.Create;
+  try
+    ABitmap.Canvas.Font.Assign(AFont);
+    ACount:= UTF8Length(AText);
+    for I:= 1 to ACount do
+    begin
+      AChar:= UTF8Copy(AText, I, 1);
+      ALine:= ALine + AChar;
+      if (Length(ALine) > 1) and (ABitmap.Canvas.TextWidth(ALine) > AWidth) then
+      begin
+        if ALast = 0 then ALast:= Length(ALine) - Length(AChar);
+        Result:= Result + TrimRight(Copy(ALine, 1, ALast)) + LineEnding;
+        Delete(ALine, 1, ALast);
+        ALast:= 0;
+      end;
+      if AChar[1] in [' ', PathDelim, '_', '-', '.'] then ALast:= Length(ALine);
+    end;
+  finally
+    ABitmap.Free;
+  end;
+  Result:= Result + ALine;
+end;
+
+function SplitLongWords(const AText: String): String;
+const
+  LIMIT = 30;
+var
+  I, J: Integer;
+  AWord, ALine: String;
+
+  procedure AddWord;
+  begin
+    while UTF8Length(AWord) > LIMIT do
+    begin
+      ALine:= UTF8Copy(AWord, 1, LIMIT);
+      // A path is split behind a folder
+      J:= Length(ALine);
+      while (J > LIMIT div 3) and (ALine[J] <> PathDelim) do Dec(J);
+      if J > LIMIT div 3 then ALine:= Copy(ALine, 1, J);
+      Result:= Result + ALine + LineEnding;
+      Delete(AWord, 1, Length(ALine));
+    end;
+    Result:= Result + AWord;
+    AWord:= EmptyStr;
+  end;
+
+begin
+  Result:= EmptyStr;
+  if Length(AText) > 4000 then Exit(AText);
+  AWord:= EmptyStr;
+  for I:= 1 to Length(AText) do
+  begin
+    if AText[I] in [#10, #13, ' '] then
+    begin
+      AddWord;
+      Result:= Result + AText[I];
+    end
+    else
+      AWord:= AWord + AText[I];
+  end;
+  AddWord;
+end;
+
+{en
+   All the messages look the same: a picture of the kind of the message, the
+   text and the buttons below
+}
+procedure SetMobileMsgBox(frmMsg: TfrmMsg; const sMsg: String; ACount: Integer);
+var
+  AKind, ASize: Integer;
+  AImage: TImage;
+  AButton: TBitBtn;
+  ACopy: Boolean;
+begin
+  ACopy:= Length(frmMsg.CopyText) > 0;
+  AKind:= NextKind;
+  NextKind:= 0;
+  if AKind = 0 then
+  begin
+    if ACount > 1 then AKind:= idDialogConfirm else AKind:= idDialogInfo;
+  end;
+  ASize:= MobilePx(32);
+  AImage:= TImage.Create(frmMsg);
+  AImage.Images:= DialogGlyphs;
+  AImage.ImageIndex:= DialogGlyphs.DialogIcon[AKind];
+  AImage.ImageWidth:= 32;
+  AImage.Stretch:= True;
+  AImage.Proportional:= True;
+  AImage.SetBounds(MobilePx(14), MobilePx(14), ASize, ASize);
+  AImage.Parent:= frmMsg;
+  // A long word (a fingerprint, a path) would be cut
+  frmMsg.lblMsg.Caption:= SplitLongWords(sMsg);
+  if Length(frmMsg.CopyText) = 0 then frmMsg.CopyText:= sMsg;
+  frmMsg.lblMsg.Layout:= tlCenter;
+  frmMsg.lblMsg.Constraints.MinHeight:= ASize;
+  frmMsg.lblMsg.BorderSpacing.Left:= MobilePx(20) + ASize;
+  frmMsg.pnlButtons.BorderSpacing.Left:= 0;
+  frmMsg.pnlButtons.BorderSpacing.Right:= 0;
+  frmMsg.pnlButtons.BorderSpacing.Bottom:= 0;
+  frmMsg.pnlButtons.Align:= alTop;
+  if (ACount = 1) and (ACopy or (UTF8Length(sMsg) > 160) or IsForeignText(sMsg)) then
+  begin
+    // On the left of the OK button
+    AButton:= TBitBtn.Create(frmMsg);
+    AButton.Caption:= rsMobileEditCopy;
+    AButton.Parent:= frmMsg.pnlButtons;
+    MobileGlyph(AButton, 'edit-copy');
+    AButton.OnClick:= frmMsg.ButtonCopyClick;
+    frmMsg.pnlButtons.SetControlIndex(AButton, 0);
+  end;
+end;
+
 procedure SetMsgBoxParams(var frmMsg: TfrmMsg; const sMsg: String;
                           const Buttons: array of TMyMsgButton; ButDefault, ButEscape: TMyMsgButton);
 
@@ -307,8 +471,7 @@ begin
   // Add first 9 items as buttons
   for iIndex:= Low(Buttons) to iCount do
   begin
-    if gMobileMode and (Length(Buttons) > 1) and
-       (Buttons[iIndex] in [msmbOK, msmbYes, msmbNo, msmbCancel]) then
+    if gMobileMode and (Buttons[iIndex] < Low(TMyMsgActionButton)) then
     begin
       // The same buttons with icons as in the other dialogs
       with TBitBtn.Create(frmMsg) do
@@ -318,7 +481,8 @@ begin
         Tag:= iIndex;
         // A question with two answers has the usual buttons, but "Cancel"
         // would not be clear when it is asked about cancelling
-        if (Length(Buttons) = 2) and (sMsg <> rsMsgCancelOperation) then
+        if (Length(Buttons) = 2) and (sMsg <> rsMsgCancelOperation) and
+           (Buttons[0] in [msmbOK, msmbYes]) and (Buttons[1] in [msmbNo, msmbCancel]) then
         begin
           if Buttons[iIndex] in [msmbOK, msmbYes] then
             Caption:= cLngButton[msmbOK]
@@ -327,10 +491,16 @@ begin
         end
         else
           Caption:= cLngButton[Buttons[iIndex]];
-        if Buttons[iIndex] in [msmbOK, msmbYes] then
-          LoadGlyphFromStock(idButtonOk)
-        else
-          LoadGlyphFromStock(idButtonCancel);
+        case Buttons[iIndex] of
+          msmbOK, msmbYes: LoadGlyphFromStock(idButtonOk);
+          msmbNo, msmbCancel, msmbAbort: LoadGlyphFromStock(idButtonCancel);
+          msmbRetry: LoadGlyphFromStock(idButtonRetry);
+          msmbIgnore, msmbIgnoreAll: LoadGlyphFromStock(idButtonIgnore);
+          msmbAll: LoadGlyphFromStock(idButtonYesToAll);
+          msmbOverwrite, msmbOverwriteAll, msmbCopyInto, msmbCopyIntoAll:
+            MobileGlyph(frmMsg.pnlButtons.Controls[frmMsg.pnlButtons.ControlCount - 1], 'edit-copy');
+          msmbSkip, msmbSkipAll: MobileGlyph(frmMsg.pnlButtons.Controls[frmMsg.pnlButtons.ControlCount - 1], 'go-next');
+        end;
         Constraints.MinWidth:= MinButtonWidth;
         OnClick:= frmMsg.ButtonClick;
         OnMouseUp:= frmMsg.MouseUpEvent;
@@ -400,20 +570,7 @@ begin
     end;
   end;
 
-  // There is no keyboard to copy the message on a phone, a button does it
-  if gMobileMode and (Length(Buttons) = 1) and (Buttons[Low(Buttons)] = msmbOK) then
-  begin
-    with TButton.Create(frmMsg) do
-    begin
-      AutoSize:= True;
-      Caption:= rsMobileEditCopy;
-      Parent:= frmMsg.pnlButtons;
-      Constraints.MinWidth:= MinButtonWidth;
-      OnClick:= frmMsg.ButtonCopyClick;
-      // On the left of the OK button
-      frmMsg.pnlButtons.SetControlIndex(frmMsg.pnlButtons.Controls[frmMsg.pnlButtons.ControlCount - 1], 0);
-    end;
-  end;
+  if gMobileMode then SetMobileMsgBox(frmMsg, sMsg, Length(Buttons));
 
   // More add as popup menu
   if More then
@@ -527,6 +684,52 @@ begin
   Result:= MsgBox(Thread, sMsg,[msmbYes, msmbNo, msmbCancel], msmbYes, msmbCancel);
 end;
 
+procedure MsgBoxKind(AKind: Integer);
+begin
+  if AKind in [idDialogWarning, idDialogError, idDialogInfo, idDialogConfirm] then NextKind:= AKind;
+end;
+
+function MobileMessageBox(const AText: String; AFlags: LongInt): LongInt;
+
+  function Ask(const AButtons: array of TMyMsgButton): LongInt;
+  var
+    ADefault: Integer;
+  begin
+    ADefault:= (AFlags and $300) shr 8;
+    if ADefault > High(AButtons) then ADefault:= 0;
+    case MsgBox(AText, AButtons, AButtons[ADefault], AButtons[High(AButtons)]) of
+      mmrOK: Result:= IDOK;
+      mmrYes: Result:= IDYES;
+      mmrNo: Result:= IDNO;
+      mmrRetry: Result:= IDRETRY;
+      mmrIgnore: Result:= IDIGNORE;
+      mmrAbort: Result:= IDABORT;
+      else Result:= IDCANCEL;
+    end;
+  end;
+
+begin
+  case AFlags and $F0 of
+    MB_ICONERROR: NextKind:= idDialogError;
+    MB_ICONWARNING: NextKind:= idDialogWarning;
+    MB_ICONQUESTION: NextKind:= idDialogConfirm;
+    MB_ICONINFORMATION: NextKind:= idDialogInfo;
+    // Plugins do not tell it, it is a failed operation almost always
+    else if (AFlags and $0F) = MB_OK then NextKind:= idDialogWarning;
+  end;
+  case AFlags and $0F of
+    MB_OKCANCEL: Result:= Ask([msmbOK, msmbCancel]);
+    MB_ABORTRETRYIGNORE: Result:= Ask([msmbRetry, msmbIgnore, msmbAbort]);
+    MB_YESNOCANCEL: Result:= Ask([msmbYes, msmbNo, msmbCancel]);
+    MB_YESNO: Result:= Ask([msmbYes, msmbNo]);
+    MB_RETRYCANCEL: Result:= Ask([msmbRetry, msmbCancel]);
+    else begin
+      MsgBox(AText, [msmbOK], msmbOK, msmbOK);
+      Result:= IDOK;
+    end;
+  end;
+end;
+
 procedure msgOK(const sMsg: String);
 begin
   MsgBox(sMsg,[msmbOK],msmbOK, msmbOK);
@@ -539,18 +742,23 @@ end;
 
 procedure msgError(const sMsg: String);
 begin
+  NextKind:= idDialogError;
   MsgBox(sMsg,[msmbOK],msmbOK, msmbOK);
 end;
 
 procedure msgError(Thread: TThread; const sMsg: String);
 begin
+  NextKind:= idDialogError;
   MsgBox(Thread, sMsg,[msmbOK],msmbOK, msmbOK)
 end;
 
 procedure msgWarning(const sMsg: String);
 begin
   if gShowWarningMessages then
-    MsgBox(sMsg,[msmbOK],msmbOK, msmbOK)
+  begin
+    NextKind:= idDialogWarning;
+    MsgBox(sMsg,[msmbOK],msmbOK, msmbOK);
+  end
   else
     begin
       if gLogWindow then // if log window enabled then write error to it
@@ -912,6 +1120,16 @@ begin
         MinButtonWidth:= CaptionWidth + cButtonSpace;
     end;
     iCount:= Length(Buttons);
+
+    if gMobileMode then
+    begin
+      case DlgType of
+        mtError: NextKind:= idDialogError;
+        mtWarning: NextKind:= idDialogWarning;
+        mtInformation: NextKind:= idDialogInfo;
+      end;
+      SetMobileMsgBox(frmMsg, Message, 2);
+    end;
 
     if Length(ACopyText) > 0 then
     begin

@@ -74,7 +74,26 @@ type
     destructor Destroy; override;
     procedure ShowWaitForm; override;
     procedure Done; override;
+    {en
+       The file was changed after it was downloaded or uploaded
+    }
+    function Changed: Boolean;
+    {en
+       Copies the changed file back and keeps it opened
+    }
+    procedure Upload(AHost: TCustomForm = nil);
+    {en
+       Do not ask about this change again
+    }
+    procedure Forget;
   protected
+    FUploading: Boolean;
+    FDoneLater: Boolean;
+    FHost: TCustomForm;
+    FUploadTime: TFileTime;
+    procedure UploadFailed(Data: PtrInt);
+    procedure OnUploadStateChanged(Operation: TFileSourceOperation;
+                                   State: TFileSourceOperationState);
     procedure OnCopyInStateChanged(Operation: TFileSourceOperation;
                                    State: TFileSourceOperationState);
   end;
@@ -132,7 +151,7 @@ uses
   uTempFileSystemFileSource, uLng, fDiffer, uDebug, DCOSUtils, uShowMsg,
   DCStrUtils, uFileSourceProperty, uWfxPluginCopyOutOperation,
   uFileSourceOperationOptions, uOperationsManager, uFileSourceOperationTypes,
-  uMultiArchiveFileSource, fFileExecuteYourSelf, uFileProcs, uFileSystemFileSource;
+  uMultiArchiveFileSource, fFileExecuteYourSelf, uFileProcs, uFileSystemFileSource, uMobile, uMobileUI;
 
 type
 
@@ -457,6 +476,7 @@ end;
 
 destructor TEditorWaitData.Destroy;
 begin
+  Application.RemoveAsyncCalls(Self);
   inherited Destroy;
   Files.Free;
   SourceFileSource:= nil;
@@ -498,6 +518,11 @@ var
   DoNotFreeYet: Boolean = False;
   Operation: TFileSourceCopyOperation;
 begin
+  if FUploading then
+  begin
+    FDoneLater:= True;
+    Exit;
+  end;
   try
     for I := Files.Count - 1 downto 0 do
     begin
@@ -527,7 +552,7 @@ begin
           if FModal then
             OperationsManager.AddOperationModal(Operation)
           else
-            OperationsManager.AddOperation(Operation);
+            OperationsManager.AddOperation(Operation, not gMobileMode);
           DoNotFreeYet:= True; // Will be free in operation
         end;
       end
@@ -544,6 +569,69 @@ begin
     if not DoNotFreeYet then
       Free;
   end;
+end;
+
+function TEditorWaitData.Changed: Boolean;
+begin
+  Result:= (not FUploading) and (Files.Count = 1) and mbFileExists(Files[0].FullPath) and
+           (mbFileAge(Files[0].FullPath) <> FileTimes[0]);
+end;
+
+procedure TEditorWaitData.Forget;
+begin
+  if Files.Count = 1 then FileTimes[0]:= mbFileAge(Files[0].FullPath);
+end;
+
+procedure TEditorWaitData.Upload(AHost: TCustomForm);
+var
+  AFiles: TFiles;
+  Operation: TFileSourceCopyOperation;
+begin
+  if FUploading or (Files.Count <> 1) then Exit;
+  if not (fsoCopyIn in TargetFileSource.GetOperationsTypes) then Exit;
+  FUploadTime:= mbFileAge(Files[0].FullPath);
+  AFiles:= Files.Clone;
+  AFiles[0].Size:= mbFileSize(Files[0].FullPath);
+  AFiles[0].ModificationTime:= FileTimeToDateTime(FUploadTime);
+  Operation:= TargetFileSource.CreateCopyInOperation(SourceFileSource, AFiles, TargetPath) as TFileSourceCopyOperation;
+  AFiles.Free;
+  if Operation = nil then Exit;
+  FUploading:= True;
+  FHost:= AHost;
+  Operation.Silent:= True;
+  Operation.AddStateChangedListener([fsosStopped], @OnUploadStateChanged);
+  Operation.FileExistsOption:= fsoofeOverwrite;
+  OperationsManager.AddOperation(Operation, False);
+end;
+
+procedure TEditorWaitData.UploadFailed(Data: PtrInt);
+begin
+  msgError(rsMobileUploadFailed);
+end;
+
+procedure TEditorWaitData.OnUploadStateChanged(Operation: TFileSourceOperation;
+                                               State: TFileSourceOperationState);
+var
+  ASuccess: Boolean;
+begin
+  if State <> fsosStopped then Exit;
+  with (Operation as TFileSourceCopyOperation).RetrieveStatistics do
+    ASuccess:= (Operation.Result = fsorFinished) and (DoneFiles = TotalFiles);
+  if ASuccess then
+  begin
+    FileTimes[0]:= FUploadTime;
+    // The editor can be closed meanwhile
+    if Assigned(FHost) and not FDoneLater then
+      MobileShowToastOn(FHost, rsMobileUploaded)
+    else
+      MobileShowToast(rsMobileUploaded);
+  end;
+  FUploading:= False;
+  if FDoneLater then
+    Done
+  else if not ASuccess then
+    // The operation has to end first
+    Application.QueueAsyncCall(@UploadFailed, 0);
 end;
 
 procedure TEditorWaitData.OnCopyInStateChanged(Operation: TFileSourceOperation;

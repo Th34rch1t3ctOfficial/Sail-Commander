@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC
+"-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+"http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+
+<policyconfig>
+
+ <vendor>Sail Commander</vendor>
+
+ <action id="org.sailcommander.root">
+   <description>Change files which need administrator permission</description>
+   <description xml:lang="cs">Změna souborů, které patří systému</description>
+   <message>Sail Commander wants to change files which belong to the system</message>
+   <message xml:lang="cs">Sail Commander chce změnit soubory, které patří systému</message>
+   <icon_name>sailcommander</icon_name>
+   <defaults>
+     <allow_any>no</allow_any>
+     <allow_inactive>no</allow_inactive>
+     <allow_active>auth_admin</allow_active>
+   </defaults>
+   <annotate key="org.freedesktop.policykit.exec.path">/usr/bin/sailcommander</annotate>
+ </action>
+
+</policyconfig>
