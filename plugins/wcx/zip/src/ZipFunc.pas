@@ -124,7 +124,7 @@ end;
 
 function GetArchiveError(const E : Exception): Integer;
 begin
-  if E is EAbUserAbort then
+  if (E is EAbUserAbort) or (E is EAbAbortProgress) then
     Result := E_EABORTED
   else if E is EAbFileNotFound then
     Result := E_EOPEN
@@ -619,6 +619,12 @@ procedure TAbZipKitEx.AbProcessItemFailureEvent(Sender: TObject;
 var
   Message: AnsiString;
 begin
+  // The user knows that the operation was canceled
+  if Assigned(ExceptObject) and ((ExceptObject is EAbUserAbort) or (ExceptObject is EAbAbortProgress)) then
+  begin
+    FOperationResult:= E_EABORTED;
+    raise EAbUserAbort.Create;
+  end;
   // Unknown error
   FOperationResult:= E_UNKNOWN;
   // Check error class

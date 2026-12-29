@@ -70,6 +70,7 @@ type
     procedure FormClose(Sender: TObject; var CloseAction: TCloseAction);
     procedure FormCloseQuery(Sender: TObject; var CanClose: boolean);
     procedure FormCreate(Sender: TObject);
+    procedure ButtonsResize(Sender: TObject);
     procedure btnOKClick(Sender: TObject);
     procedure btnApplyClick(Sender: TObject);
     procedure FormDestroy(Sender: TObject);
@@ -208,6 +209,29 @@ end;
 
 { TfrmOptions }
 
+procedure TfrmOptions.ButtonsResize(Sender: TObject);
+var
+  I, AWidth, AHeight, ASpace: Integer;
+  AButtons: array[0..2] of TBitBtn;
+begin
+  AButtons[0]:= btnCancel;
+  AButtons[1]:= btnApply;
+  AButtons[2]:= btnOK;
+  ASpace:= MobilePx(8);
+  AHeight:= MobilePx(44);
+  AWidth:= (pnlButtons.ClientWidth - ASpace * 4) div 3;
+  for I:= Low(AButtons) to High(AButtons) do
+    with AButtons[I] do
+    begin
+      AutoSize:= False;
+      AnchorSideRight.Control:= nil;
+      Anchors:= [akLeft, akTop];
+      SetBounds(ASpace + I * (AWidth + ASpace), ASpace, AWidth, AHeight);
+    end;
+  if pnlButtons.Height <> AHeight + ASpace * 2 then
+    pnlButtons.Height:= AHeight + ASpace * 2;
+end;
+
 procedure TfrmOptions.FormCreate(Sender: TObject);
 begin
   // Initialize property storage
@@ -219,6 +243,11 @@ begin
     tvTreeView.Visible:= False;
     splOptionsSplitter.Visible:= False;
     TreeFilterEdit.Visible:= False;
+    btnHelp.Visible:= False;
+    // Three buttons of the same width
+    pnlButtons.AutoSize:= False;
+    pnlButtons.OnResize:= @ButtonsResize;
+    ButtonsResize(pnlButtons);
   end;
 {$IFDEF DARWIN}
   self.BorderIcons:= self.BorderIcons - [biMinimize];
@@ -498,7 +527,7 @@ begin
     if Assigned(SelectedEditorView.Instance) then
     begin
       HelpKeyword:= SelectedEditorView.Instance.HelpKeyword;
-      btnHelp.Visible := HelpKeyword <> '';
+      btnHelp.Visible := (HelpKeyword <> '') and not gMobileMode;
     end
     else
       btnHelp.Visible:= False;
